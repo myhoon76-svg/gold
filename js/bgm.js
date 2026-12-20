@@ -572,60 +572,65 @@
 })();
 
 /* =========================================================
-   싸이월드 40선 — 유튜브 플레이리스트 (1132 PLAYLIST)
-   · 영상: https://www.youtube.com/watch?v=d77YfrWW8eo (2:41:33, 재수정·음질개선 버전)
-   · 곡을 누르면 youtube-nocookie.com/embed iframe을 그 곡의 타임스탬프(start)로 불러옵니다.
-   · 유튜브 임베드가 막힌 환경에서도 100% 들을 수 있게 '유튜브에서 바로 열기'(&t=초s) 링크를 함께 둡니다.
+   싸이월드 40선 — 유튜브 플레이리스트 (1132 PLAYLIST) + ★ 특별 트랙
+   · 기본 영상: https://www.youtube.com/watch?v=d77YfrWW8eo (2:41:33, 재수정·음질개선 버전)
+   · 특별 트랙: https://www.youtube.com/watch?v=jghOezDjBtc (🌊 신비한 바다의 나디아 오프닝)
+   · 항목마다 자기 videoId를 가질 수 있고, 없으면 기본 플레이리스트(VIDEO_ID)로 재생합니다.
+   · 곡을 누르면 youtube-nocookie.com/embed/<videoId> iframe을 그 곡의 타임스탬프(start)로 불러옵니다.
+   · 유튜브 임베드가 막힌 환경에서도 100% 들을 수 있게 '유튜브에서 바로 열기'(watch?v=<videoId>&t=초s) 링크를 함께 둡니다.
    · 유튜브 재생을 시작할 때 주크박스 BGM이 재생 중이면 자동으로 일시정지합니다.
    ========================================================= */
 (function () {
   'use strict';
   const U = CY.util;
-  const VIDEO_ID = 'd77YfrWW8eo';
-  const EMBED_BASE = 'https://www.youtube-nocookie.com/embed/' + VIDEO_ID;
-  const WATCH_BASE = 'https://www.youtube.com/watch?v=' + VIDEO_ID;
+  const VIDEO_ID = 'd77YfrWW8eo';        // 싸이월드 40선 플레이리스트 영상(39곡)
+  const NADIA_ID = 'jghOezDjBtc';        // ★ 특별 트랙: 신비한 바다의 나디아 오프닝
+  const DEFAULT_VIDEO = VIDEO_ID;
+  const EMBED_BASE = 'https://www.youtube-nocookie.com/embed/';
+  const WATCH_BASE = 'https://www.youtube.com/watch?v=';
 
-  /* 사용자가 보낸 이미지 그대로 1~40번(17번은 건너뛴 원본 목록), 39곡 */
+  /* 맨 위 ★ 특별 트랙 + 사용자가 보낸 이미지 그대로 1~40번(17번은 건너뛴 원본 목록), 모두 40곡 */
   const SONGS = [
-    { n: 1, t: '00:01', name: '프리스타일 - Y' },
-    { n: 2, t: '04:35', name: '샵(S#arp) - 내입술 따뜻한 커피처럼' },
-    { n: 3, t: '08:19', name: '윤미래 - Memories' },
-    { n: 4, t: '12:30', name: '박명호 - 사진(하늘만 바라봐)' },
-    { n: 5, t: '16:27', name: '에픽하이 - 우산' },
-    { n: 6, t: '21:22', name: '리쌍 - Ballerino' },
-    { n: 7, t: '25:44', name: '키네틱플로우 - 몽환의 숲' },
-    { n: 8, t: '29:49', name: 'MC몽 - 너에게 쓰는 편지' },
-    { n: 9, t: '33:15', name: '브라운 아이즈 - 벌써 일년' },
-    { n: 10, t: '36:41', name: '김동률 - 다시 사랑한다 말할까' },
-    { n: 11, t: '41:27', name: '프리스타일 - 수취인불명' },
-    { n: 12, t: '45:25', name: '싸이 - 낙원' },
-    { n: 13, t: '49:07', name: 'MC 스나이퍼 - BK Love' },
-    { n: 14, t: '53:28', name: '타우 - 우리들의 행복한 시간' },
-    { n: 15, t: '57:15', name: '넬 - 기억을 걷는 시간' },
-    { n: 16, t: '01:02:27', name: '다이나믹 듀오 - Ring My Bell' },
-    { n: 18, t: '01:06:15', name: '바이브 - Promise U' },
-    { n: 19, t: '01:10:19', name: '포맨 - 다시 사랑할 수 있을까' },
-    { n: 20, t: '01:14:59', name: 'Brown Eyed Girls - Far Away' },
-    { n: 21, t: '01:18:41', name: '키네틱플로우 - 헤어지던 밤' },
-    { n: 22, t: '01:23:04', name: '리쌍 - 헤어지지 못하는 여자, 떠나가지 못하는 남자' },
-    { n: 23, t: '01:27:47', name: '임정희 - 눈물이 안났어' },
-    { n: 24, t: '01:31:24', name: '씨야 - 사랑의 인사' },
-    { n: 25, t: '01:35:56', name: 'izi - 응급실' },
-    { n: 26, t: '01:39:38', name: '버즈 - 남자를 몰라' },
-    { n: 27, t: '01:43:47', name: '에이트 - 사랑을 잃고 난 노래하네' },
-    { n: 28, t: '01:47:47', name: '리쌍 - Rush' },
-    { n: 29, t: '01:51:38', name: '나얼 - 귀로' },
-    { n: 30, t: '01:56:03', name: '김종국 & SG 워너비 - 바람만 바람만' },
-    { n: 31, t: '02:00:23', name: '마골피 - 비행소녀' },
-    { n: 32, t: '02:05:59', name: '버즈 - 가시' },
-    { n: 33, t: '02:08:58', name: 'MC 스나이퍼 - 봄이여 오라' },
-    { n: 34, t: '02:12:42', name: '리즈 - 그댄 행복에 살텐데' },
-    { n: 35, t: '02:17:21', name: '바이브 - 사진을 보다가' },
-    { n: 36, t: '02:21:56', name: '클래지콰이 - She Is' },
-    { n: 37, t: '02:25:40', name: '더 넛츠 - 잔소리' },
-    { n: 38, t: '02:29:36', name: '임정희 - 시계태엽' },
-    { n: 39, t: '02:33:05', name: '배치기 - 현관을 열면' },
-    { n: 40, t: '02:37:48', name: '이루 - 까만안경' }
+    { n: '★', t: '00:00', name: '🌊 신비한 바다의 나디아 오프닝', videoId: NADIA_ID, special: true },
+    { n: 1, t: '00:01', name: '프리스타일 - Y', videoId: VIDEO_ID },
+    { n: 2, t: '04:35', name: '샵(S#arp) - 내입술 따뜻한 커피처럼', videoId: VIDEO_ID },
+    { n: 3, t: '08:19', name: '윤미래 - Memories', videoId: VIDEO_ID },
+    { n: 4, t: '12:30', name: '박명호 - 사진(하늘만 바라봐)', videoId: VIDEO_ID },
+    { n: 5, t: '16:27', name: '에픽하이 - 우산', videoId: VIDEO_ID },
+    { n: 6, t: '21:22', name: '리쌍 - Ballerino', videoId: VIDEO_ID },
+    { n: 7, t: '25:44', name: '키네틱플로우 - 몽환의 숲', videoId: VIDEO_ID },
+    { n: 8, t: '29:49', name: 'MC몽 - 너에게 쓰는 편지', videoId: VIDEO_ID },
+    { n: 9, t: '33:15', name: '브라운 아이즈 - 벌써 일년', videoId: VIDEO_ID },
+    { n: 10, t: '36:41', name: '김동률 - 다시 사랑한다 말할까', videoId: VIDEO_ID },
+    { n: 11, t: '41:27', name: '프리스타일 - 수취인불명', videoId: VIDEO_ID },
+    { n: 12, t: '45:25', name: '싸이 - 낙원', videoId: VIDEO_ID },
+    { n: 13, t: '49:07', name: 'MC 스나이퍼 - BK Love', videoId: VIDEO_ID },
+    { n: 14, t: '53:28', name: '타우 - 우리들의 행복한 시간', videoId: VIDEO_ID },
+    { n: 15, t: '57:15', name: '넬 - 기억을 걷는 시간', videoId: VIDEO_ID },
+    { n: 16, t: '01:02:27', name: '다이나믹 듀오 - Ring My Bell', videoId: VIDEO_ID },
+    { n: 18, t: '01:06:15', name: '바이브 - Promise U', videoId: VIDEO_ID },
+    { n: 19, t: '01:10:19', name: '포맨 - 다시 사랑할 수 있을까', videoId: VIDEO_ID },
+    { n: 20, t: '01:14:59', name: 'Brown Eyed Girls - Far Away', videoId: VIDEO_ID },
+    { n: 21, t: '01:18:41', name: '키네틱플로우 - 헤어지던 밤', videoId: VIDEO_ID },
+    { n: 22, t: '01:23:04', name: '리쌍 - 헤어지지 못하는 여자, 떠나가지 못하는 남자', videoId: VIDEO_ID },
+    { n: 23, t: '01:27:47', name: '임정희 - 눈물이 안났어', videoId: VIDEO_ID },
+    { n: 24, t: '01:31:24', name: '씨야 - 사랑의 인사', videoId: VIDEO_ID },
+    { n: 25, t: '01:35:56', name: 'izi - 응급실', videoId: VIDEO_ID },
+    { n: 26, t: '01:39:38', name: '버즈 - 남자를 몰라', videoId: VIDEO_ID },
+    { n: 27, t: '01:43:47', name: '에이트 - 사랑을 잃고 난 노래하네', videoId: VIDEO_ID },
+    { n: 28, t: '01:47:47', name: '리쌍 - Rush', videoId: VIDEO_ID },
+    { n: 29, t: '01:51:38', name: '나얼 - 귀로', videoId: VIDEO_ID },
+    { n: 30, t: '01:56:03', name: '김종국 & SG 워너비 - 바람만 바람만', videoId: VIDEO_ID },
+    { n: 31, t: '02:00:23', name: '마골피 - 비행소녀', videoId: VIDEO_ID },
+    { n: 32, t: '02:05:59', name: '버즈 - 가시', videoId: VIDEO_ID },
+    { n: 33, t: '02:08:58', name: 'MC 스나이퍼 - 봄이여 오라', videoId: VIDEO_ID },
+    { n: 34, t: '02:12:42', name: '리즈 - 그댄 행복에 살텐데', videoId: VIDEO_ID },
+    { n: 35, t: '02:17:21', name: '바이브 - 사진을 보다가', videoId: VIDEO_ID },
+    { n: 36, t: '02:21:56', name: '클래지콰이 - She Is', videoId: VIDEO_ID },
+    { n: 37, t: '02:25:40', name: '더 넛츠 - 잔소리', videoId: VIDEO_ID },
+    { n: 38, t: '02:29:36', name: '임정희 - 시계태엽', videoId: VIDEO_ID },
+    { n: 39, t: '02:33:05', name: '배치기 - 현관을 열면', videoId: VIDEO_ID },
+    { n: 40, t: '02:37:48', name: '이루 - 까만안경', videoId: VIDEO_ID }
   ];
 
   function toSec(t) {
@@ -637,7 +642,8 @@
 
   const Cy40 = {
     videoId: VIDEO_ID,
-    watchUrl: WATCH_BASE,
+    specialVideoId: NADIA_ID,
+    watchUrl: WATCH_BASE + VIDEO_ID,
     songs: SONGS,
     youtubeActive: false,
     currentSong: null,
@@ -661,7 +667,7 @@
       els.list.addEventListener('click', (e) => {
         const btn = e.target.closest('.cy40-item');
         if (!btn) return;
-        const song = SONGS.find((s) => String(s.n) === btn.dataset.num);
+        const song = SONGS[Number(btn.dataset.idx)] || SONGS.find((s) => String(s.n) === btn.dataset.num);
         if (song) this.playSong(song, btn);
       });
 
@@ -683,16 +689,20 @@
       const { list } = this.els;
       if (!list) return;
       const frag = document.createDocumentFragment();
-      SONGS.forEach((song) => {
+      SONGS.forEach((song, idx) => {
         const li = document.createElement('li');
         li.className = 'cy40-li';
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'cy40-item';
+        const sec = toSec(song.t);
+        btn.dataset.idx = String(idx);
         btn.dataset.num = String(song.n);
         btn.dataset.time = song.t;
-        btn.dataset.sec = String(toSec(song.t));
-        btn.title = song.name + ' · ' + song.t + '부터 재생';
+        btn.dataset.sec = String(sec);
+        btn.dataset.video = song.videoId || DEFAULT_VIDEO;
+        btn.title = song.name + ' · ' + (sec > 0 ? song.t + '부터 재생' : '처음부터 재생');
+        if (song.special) { li.classList.add('is-special'); btn.classList.add('is-special'); }
         const num = document.createElement('span'); num.className = 'cy40-num'; num.textContent = String(song.n);
         const name = document.createElement('span'); name.className = 'cy40-name'; name.textContent = song.name;
         const time = document.createElement('span'); time.className = 'cy40-time'; time.textContent = song.t;
@@ -721,10 +731,15 @@
       if (empty) empty.hidden = shown > 0;
     },
 
-    embedUrl(sec) {
-      let url = EMBED_BASE + '?start=' + sec + '&autoplay=1&rel=0&playsinline=1&hl=ko&enablejsapi=1';
+    embedUrl(sec, videoId) {
+      const vid = videoId || DEFAULT_VIDEO;
+      let url = EMBED_BASE + encodeURIComponent(vid) + '?start=' + sec + '&autoplay=1&rel=0&playsinline=1&hl=ko&enablejsapi=1';
       if (/^https?:$/.test(location.protocol)) url += '&origin=' + encodeURIComponent(location.origin);
       return url;
+    },
+
+    watchHref(videoId, sec) {
+      return WATCH_BASE + encodeURIComponent(videoId || DEFAULT_VIDEO) + '&t=' + sec + 's';
     },
 
     playSong(song, btn) {
@@ -737,7 +752,8 @@
       }
       this.setOpen(true);
       const sec = toSec(song.t);
-      const url = this.embedUrl(sec);
+      const vid = song.videoId || DEFAULT_VIDEO;
+      const url = this.embedUrl(sec, vid);
 
       els.frame.hidden = false;
       if (els.placeholder) els.placeholder.hidden = true;
@@ -752,8 +768,9 @@
       this.youtubeActive = true;
       this.currentSong = song;
 
-      if (els.now) els.now.textContent = song.n + '번 · ' + song.name + ' — ' + song.t + '부터';
-      if (els.open) els.open.href = WATCH_BASE + '&t=' + sec + 's';
+      const label = song.special ? '★ 특별 트랙' : song.n + '번';
+      if (els.now) els.now.textContent = label + ' · ' + song.name + ' — ' + (sec > 0 ? song.t + '부터' : '처음부터');
+      if (els.open) els.open.href = this.watchHref(vid, sec);
 
       els.list.querySelectorAll('.cy40-item').forEach((b) => {
         const on = b === btn;

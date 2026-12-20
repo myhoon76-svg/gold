@@ -328,10 +328,13 @@ a{color:var(--orange-deep)}
 .cy40-count{font-family:var(--mono);font-size:9px;color:var(--muted);flex:0 0 auto;white-space:nowrap}
 .cy40-list{list-style:none;margin:7px 0 0;padding:0;display:flex;flex-direction:column;gap:1px;max-height:236px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
 .cy40-li{flex:0 0 auto}
+.cy40-li.is-special{margin-bottom:3px;padding-bottom:3px;border-bottom:1px dashed var(--line-2)}
 .cy40-item{display:flex;align-items:center;gap:6px;width:100%;padding:4px 5px;border-radius:6px;text-align:left;font-size:11px;line-height:1.35}
 .cy40-item:hover{background:var(--cream-2)}
 .cy40-item.is-on{background:var(--orange-mist);color:var(--orange-deep);font-weight:700}
 .cy40-num{font-family:var(--mono);font-size:8.5px;color:var(--muted);width:16px;flex:0 0 auto;text-align:right;font-variant-numeric:tabular-nums}
+.cy40-item.is-special{font-weight:700}
+.cy40-item.is-special .cy40-num{color:var(--orange-deep);font-size:10px}
 .cy40-item.is-on .cy40-num{color:var(--orange-deep)}
 .cy40-name{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cy40-time{font-family:var(--mono);font-size:8.5px;color:var(--muted);flex:0 0 auto;white-space:nowrap}
