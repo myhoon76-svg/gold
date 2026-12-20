@@ -214,8 +214,8 @@
     updateStats() {
       const foot = document.querySelector('.lock-foot');
       if (!foot) return;
-      const photos = (CY.photos && CY.photos.state && CY.photos.state.items.length) || 34;
-      foot.innerHTML = '<span>일촌 <b>5</b>명</span><span>사진 <b>' + photos + '</b>장</span><span>2008–2026</span>';
+      const photos = (CY.photos && CY.photos.state && CY.photos.state.items.length) || 3170;
+      foot.innerHTML = '<span>일촌 <b>5</b>명</span><span>사진 <b>' + photos + '</b>장</span><span>2005–2026</span>';
     }
   };
 
