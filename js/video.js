@@ -11,7 +11,7 @@
     return path || '';
   }
 
-  /* 동영상 고유 번호: 기본 수록 v01~v110 → #V001~#V110 (로컬 업로드는 #VL001…) */
+  /* 동영상 고유 번호: 기본 수록 v01~v199 → #V001~#V199 (로컬 업로드는 #VL001…) */
   function videoNum(id) {
     const m = /^v(\d+)$/i.exec(String(id || ''));
     if (m) return '#V' + String(Number(m[1])).padStart(3, '0');
