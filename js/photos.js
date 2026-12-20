@@ -63,11 +63,76 @@
     return types.indexOf('Files') !== -1 || (dt.files && dt.files.length > 0) || (dt.items && dt.items.length > 0 && types.length === 0);
   }
 
+  /* ───────── 사진 내용 기반 SHA-256 해시 (중복 사진 판별) ───────── */
+  function bytesToHex(bytes) {
+    let s = '';
+    for (let i = 0; i < bytes.length; i++) s += bytes[i].toString(16).padStart(2, '0');
+    return s;
+  }
+  /* crypto.subtle을 쓸 수 없는 환경(http LAN 등 비보안 출처)을 위한 내장 SHA-256 */
+  function sha256Fallback(data) {
+    const K = [
+      0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+      0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+      0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+      0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+      0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+      0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+      0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+      0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+    ];
+    const H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    const len = data.length;
+    const padded = new Uint8Array((((len + 9 + 63) >> 6) << 6));
+    padded.set(data);
+    padded[len] = 0x80;
+    const dv = new DataView(padded.buffer);
+    const bitLen = len * 8;
+    dv.setUint32(padded.length - 8, Math.floor(bitLen / 0x100000000), false);
+    dv.setUint32(padded.length - 4, bitLen >>> 0, false);
+    const w = new Uint32Array(64);
+    const rotr = (x, n) => (x >>> n) | (x << (32 - n));
+    for (let off = 0; off < padded.length; off += 64) {
+      for (let i = 0; i < 16; i++) w[i] = dv.getUint32(off + i * 4, false);
+      for (let i = 16; i < 64; i++) {
+        const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+        const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+        w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+      }
+      let a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+      for (let i = 0; i < 64; i++) {
+        const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+        const ch = (e & f) ^ (~e & g);
+        const t1 = (h + S1 + ch + K[i] + w[i]) >>> 0;
+        const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+        const maj = (a & b) ^ (a & c) ^ (b & c);
+        const t2 = (S0 + maj) >>> 0;
+        h = g; g = f; f = e; e = (d + t1) >>> 0;
+        d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+      }
+      H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0; H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;
+      H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0; H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;
+    }
+    return H.map(x => x.toString(16).padStart(8, '0')).join('');
+  }
+  async function hashBlob(blob) {
+    if (!blob) return null;
+    try {
+      const buf = await blob.arrayBuffer();
+      if (window.crypto && crypto.subtle && crypto.subtle.digest) {
+        return bytesToHex(new Uint8Array(await crypto.subtle.digest('SHA-256', buf)));
+      }
+      return sha256Fallback(new Uint8Array(buf));
+    } catch (e) { return null; }
+  }
+
   const state = {
     items: [],
     uploads: [],
     urlCache: {},
     saving: false,
+    deduping: false,
+    storage: null,
     filters: { family: 'all', theme: 'all', year: 'all', sort: 'new', q: '' },
     visible: [],
     lbIndex: -1,
@@ -81,7 +146,8 @@
 
     async init() {
       ['photoGrid', 'photoCount', 'familyChips', 'themeChips', 'yearSelect', 'sortSelect', 'photoSearch',
-        'photoEmpty', 'photoInput', 'uploadPhotoBtn', 'uploadFolderBtn', 'folderInput', 'photoDropOverlay', 'slideshowBtn', 'photoReset',
+        'photoEmpty', 'photoInput', 'uploadPhotoBtn', 'uploadFolderBtn', 'dedupeBtn', 'folderInput', 'photoDropOverlay', 'slideshowBtn', 'photoReset',
+        'photoStorageBadge', 'photoStorageUsed', 'photoStorageQuota', 'photoStorageBar', 'photoStorageSub',
         'lightbox', 'lbImage', 'lbCaption', 'lbDate', 'lbMemo', 'lbTags', 'lbPrev', 'lbNext', 'lbClose',
         'lbForm', 'lbDateInput', 'lbMemoInput', 'lbFamilyChecks', 'lbThemeSelect', 'lbDownload', 'lbDelete', 'lbEdit', 'lbFrame',
         'frameMode', 'frameImage', 'frameDate', 'frameMemo', 'frameTag', 'frameIndex', 'frameClock',
@@ -92,6 +158,7 @@
       this.buildSelects();
       this.bind();
       await this.load();
+      await this.refreshStorage();
 
       state.frame.interval = CY.meta.get('slideInterval') || 5;
       document.querySelectorAll('.f-int').forEach(b => {
@@ -104,6 +171,34 @@
       state.uploads = await CY.store.all('photos');
       this.rebuild();
       this.render();
+      await this.refreshStorage();
+    },
+
+    /* ───────── 저장 용량 표시 (현재 사용 / 최대) ───────── */
+    async refreshStorage() {
+      let est = null;
+      try { est = await CY.store.estimate(); } catch (e) { est = null; }
+      if (!est) return null;
+      state.storage = est;
+      const quotaTxt = est.quota ? ('약 ' + U.fmtBytes(est.quota)) : '알 수 없음';
+      if (el.photoStorageUsed) el.photoStorageUsed.textContent = U.fmtBytes(est.usage);
+      if (el.photoStorageQuota) el.photoStorageQuota.textContent = quotaTxt;
+      if (el.photoStorageBar) {
+        const pct = est.quota ? Math.min(100, est.usage / est.quota * 100) : 0;
+        el.photoStorageBar.style.width = (est.quota ? (est.usage > 0 ? Math.max(2, pct) : 0) : 8) + '%';
+      }
+      if (el.photoStorageSub) {
+        const uploaded = (est.stores && est.stores.photos ? est.stores.photos.count : 0);
+        const usingEstimate = est.supported && est.quota;
+        el.photoStorageSub.textContent = '올린 사진 ' + uploaded + '장 · ' +
+          (usingEstimate ? ((est.usage / est.quota) * 100).toFixed(1) + '% 사용' : 'IndexedDB 합계 기준');
+      }
+      if (el.photoStorageBadge) {
+        el.photoStorageBadge.title = (est.supported && est.quota)
+          ? '브라우저가 알려 준 이 사이트의 저장 사용량 · 최대 할당량'
+          : '브라우저가 용량 정보를 주지 않아 IndexedDB에 담긴 합계로 표시합니다';
+      }
+      return est;
     },
 
     rebuild() {
@@ -228,6 +323,9 @@
         });
       }
 
+      /* 🧹 중복 사진 정리 */
+      if (el.dedupeBtn) el.dedupeBtn.addEventListener('click', () => this.cleanDuplicates());
+
       /* 드래그 앤 드롭 (사진 파일 · 폴더 모두) */
       this.bindDrop();
 
@@ -346,16 +444,22 @@
     },
 
     /* ───────── 사진 올리기 ───────── */
-    openUpload(files) {
+    async openUpload(files) {
       if (state.saving) {
         U.toast('사진을 담고 있어요. 진행률이 끝날 때까지 잠시만 기다려 주세요.');
         return;
       }
       const many = files.length >= 10;
       const totalBytes = files.reduce((n, f) => n + (f.size || 0), 0);
+      const est = await this.refreshStorage();
+      const usageTxt = est ? U.fmtBytes(est.usage) : '—';
+      const quotaTxt = est && est.quota ? ('약 ' + U.fmtBytes(est.quota)) : '알 수 없음';
+      const storageLine = '  <p class="form-note upload-storage-note">💾 이번 선택 약 ' + U.fmtBytes(totalBytes) +
+        ' · 현재 사용 중 ' + usageTxt + ' / 최대 ' + quotaTxt + '</p>';
       const body = '' +
         '<div class="form-grid">' +
         '  <p class="form-note"><b>' + files.length + '장</b>을 올립니다' + (totalBytes ? ' (약 ' + U.fmtBytes(totalBytes) + ')' : '') + '. 공통 정보를 먼저 정하고, 사진마다 메모는 나중에 고칠 수 있어요.</p>' +
+        storageLine +
         (many
           ? '  <p class="form-note upload-many-note">📁 사진이 ' + files.length + '장으로 많아요! 한 장씩 차례대로 담으면서 아래에 <b>진행률(예: 3 / ' + files.length + '장 담는 중…)</b>을 보여 드릴게요. 담는 동안 탭을 닫지 말고 잠시만 기다려 주세요.</p>'
           : '') +
@@ -411,18 +515,36 @@
 
     async saveFiles(files, meta) {
       const total = files.length;
-      let ok = 0, fail = 0, i = 0;
+      let ok = 0, dup = 0, fail = 0, i = 0;
       state.saving = true;
       if (el.uploadPhotoBtn) el.uploadPhotoBtn.disabled = true;
       if (el.uploadFolderBtn) el.uploadFolderBtn.disabled = true;
+      if (el.dedupeBtn) el.dedupeBtn.disabled = true;
       const prog = total >= 1 ? this.showUploadProgress(total) : null;
       try {
+        /* 이미 담긴 사진의 해시(없는 기존 사진은 지금 계산해 저장) + 이번 배치에서 담은 해시 */
+        const existing = await CY.store.all('photos');
+        const seen = new Set();
+        for (const item of existing) {
+          let changed = false;
+          if (!item.hash) { item.hash = await hashBlob(item.blob); changed = true; }
+          if (!item.origHash) { item.origHash = item.hash || await hashBlob(item.blob); changed = true; }
+          if (item.hash) seen.add(item.hash);
+          if (item.origHash) seen.add(item.origHash);
+          if (changed) { try { await CY.store.put('photos', item); } catch (e) { /* noop */ } }
+        }
         for (let n = 0; n < total; n++) {
           const file = files[n];
           this.updateUploadProgress(prog, n + 1, total);
           if (!isImageFile(file)) { fail++; continue; }
           try {
+            /* 1) 원본 파일 해시가 이미 있으면 바로 건너뜀 (다시 인코딩하지 않아 빠름) */
+            const origHash = await hashBlob(file);
+            if (origHash && seen.has(origHash)) { dup++; continue; }
+            /* 2) prepareImage 결과(저장될 blob)의 해시도 비교 — 큰 사진을 다시 올려도 같은 결과면 중복 */
             const prepared = await this.prepareImage(file);
+            const hash = await hashBlob(prepared.blob);
+            if (hash && seen.has(hash)) { dup++; continue; }
             await CY.store.put('photos', {
               id: U.uid('ph'),
               name: file.name,
@@ -433,8 +555,12 @@
               w: prepared.w, h: prepared.h,
               blob: prepared.blob,
               thumb: prepared.thumb,
+              hash: hash,
+              origHash: origHash,
               created: Date.now() + i++
             });
+            if (hash) seen.add(hash);
+            if (origHash) seen.add(origHash);
             ok++;
           } catch (e) {
             console.warn('사진 저장 실패', file.name, e);
@@ -448,11 +574,97 @@
         state.saving = false;
         if (el.uploadPhotoBtn) el.uploadPhotoBtn.disabled = false;
         if (el.uploadFolderBtn) el.uploadFolderBtn.disabled = false;
+        if (el.dedupeBtn) el.dedupeBtn.disabled = false;
       }
       state.uploads = await CY.store.all('photos');
       this.rebuild(); this.render();
       if (CY.app && CY.app.renderFamily) { try { CY.app.renderFamily(); } catch (e) { /* noop */ } }
-      U.toast(ok + '장을 사진첩에 담았어요' + (fail ? ' · ' + fail + '장 실패' : ''), fail ? 'bad' : 'good');
+      await this.refreshStorage();
+      if (CY.settings && CY.settings.refresh) { try { CY.settings.refresh(); } catch (e) { /* noop */ } }
+      let msg;
+      if (dup > 0) msg = (ok > 0 ? ok + '장 담았어요' : '새로 담은 사진은 없어요') + ' (중복 ' + dup + '장 제외)';
+      else msg = ok + '장을 사진첩에 담았어요';
+      if (fail) msg += ' · ' + fail + '장 실패';
+      U.toast(msg, fail ? 'bad' : 'good');
+    },
+
+    /* ───────── 🧹 중복 사진 정리 ───────── */
+    async cleanDuplicates() {
+      if (state.saving) { U.toast('사진을 담고 있어요. 진행률이 끝날 때까지 잠시만 기다려 주세요.'); return; }
+      if (state.deduping) return;
+      state.deduping = true;
+      const btn = el.dedupeBtn;
+      const origHTML = btn ? btn.innerHTML : '';
+      if (btn) { btn.disabled = true; btn.textContent = '🧹 확인 중…'; }
+      try {
+        const all = await CY.store.all('photos');
+        /* 해시가 없는 기존 사진은 그 자리에서 계산해 저장 */
+        for (const item of all) {
+          let changed = false;
+          if (!item.hash) { item.hash = await hashBlob(item.blob); changed = true; }
+          if (!item.origHash) { item.origHash = item.hash || await hashBlob(item.blob); changed = true; }
+          if (changed) { try { await CY.store.put('photos', item); } catch (e) { /* noop */ } }
+        }
+        /* hash(저장본) · origHash(원본) 중 같은 값을 공유하는 사진을 한 그룹으로 묶기 */
+        const parent = new Map();
+        const find = (x) => { while (parent.get(x) !== x) { parent.set(x, parent.get(parent.get(x))); x = parent.get(x); } return x; };
+        const union = (a, b) => { const ra = find(a), rb = find(b); if (ra !== rb) parent.set(ra, rb); };
+        const byKey = new Map();
+        all.forEach(it => parent.set(it.id, it.id));
+        all.forEach(it => {
+          [it.hash, it.origHash].forEach(k => {
+            if (!k) return;
+            if (byKey.has(k)) union(it.id, byKey.get(k));
+            else byKey.set(k, it.id);
+          });
+        });
+        const groups = new Map();
+        all.forEach(it => {
+          const r = find(it.id);
+          if (!groups.has(r)) groups.set(r, []);
+          groups.get(r).push(it);
+        });
+        const dupGroups = Array.from(groups.values()).filter(g => g.length > 1);
+        const dupCount = dupGroups.reduce((n, g) => n + g.length - 1, 0);
+        if (!dupCount) {
+          U.toast('중복된 사진이 없어요', 'good');
+          return;
+        }
+        if (!confirm('똑같은 사진 ' + dupCount + '장을 찾았어요. 한 장씩만 남기고 지울까요?')) return;
+        let removed = 0, freed = 0;
+        for (const g of dupGroups) {
+          /* 가장 오래된(created 최소) 한 장만 남김 */
+          g.sort((a, b) => (a.created || 0) - (b.created || 0) || String(a.id).localeCompare(String(b.id)));
+          for (let k = 1; k < g.length; k++) {
+            const victim = g[k];
+            try {
+              await CY.store.del('photos', victim.id);
+              CY.meta.clearOverride(victim.id);
+              if (state.urlCache[victim.id]) {
+                try {
+                  URL.revokeObjectURL(state.urlCache[victim.id].src);
+                  URL.revokeObjectURL(state.urlCache[victim.id].thumb);
+                } catch (e) { /* noop */ }
+                delete state.urlCache[victim.id];
+              }
+              freed += ((victim.blob && victim.blob.size) || 0) + ((victim.thumb && victim.thumb.size) || 0);
+              removed++;
+            } catch (e) { console.warn('중복 사진 삭제 실패', victim.id, e); }
+          }
+        }
+        state.uploads = await CY.store.all('photos');
+        this.rebuild(); this.render();
+        if (CY.app && CY.app.renderFamily) { try { CY.app.renderFamily(); } catch (e) { /* noop */ } }
+        await this.refreshStorage();
+        if (CY.settings && CY.settings.refresh) { try { CY.settings.refresh(); } catch (e) { /* noop */ } }
+        U.toast('똑같은 사진 ' + removed + '장을 정리했어요' + (freed ? ' · ' + U.fmtBytes(freed) + ' 절약' : ''), 'good');
+      } catch (e) {
+        console.warn('중복 정리 실패', e);
+        U.toast('중복 사진을 확인하는 중 문제가 생겼어요.', 'bad');
+      } finally {
+        state.deduping = false;
+        if (btn) { btn.disabled = false; btn.innerHTML = origHTML; }
+      }
     },
 
     /* ───────── 드래그 앤 드롭 (파일 · 폴더 모두 지원) ───────── */
@@ -664,6 +876,8 @@
       }
       state.uploads = await CY.store.all('photos');
       this.rebuild(); this.render();
+      await this.refreshStorage();
+      if (CY.settings && CY.settings.refresh) { try { CY.settings.refresh(); } catch (e) { /* noop */ } }
       if (!state.visible.length) this.closeLightbox();
       else { state.lbIndex = Math.min(state.lbIndex, state.visible.length - 1); this.paintLightbox(); }
       U.toast('사진을 지웠어요.');

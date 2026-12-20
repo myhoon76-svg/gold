@@ -58,28 +58,23 @@
     },
 
     async refresh() {
+      /* 사진첩 용량 표시와 같은 계산(Store.estimate)을 써서 두 화면의 숫자가 일치합니다 */
+      const est = await Store.estimate();
       const rows = [];
-      let totalItems = 0, totalBytes = 0;
       for (const name of CY.STORES) {
-        const r = await this.bytesOf(name);
-        totalItems += r.count; totalBytes += r.bytes;
+        const r = (est.stores && est.stores[name]) || { count: 0, bytes: 0 };
         rows.push('<li><span>' + LABELS[name] + '</span><b>' + r.count + '개 · ' + U.fmtBytes(r.bytes) + '</b></li>');
       }
       el.storageList.innerHTML = rows.join('');
 
-      let usage = totalBytes, quota = 0;
-      if (navigator.storage && navigator.storage.estimate) {
-        try {
-          const est = await navigator.storage.estimate();
-          usage = est.usage || totalBytes;
-          quota = est.quota || 0;
-        } catch (e) { /* noop */ }
-      }
+      const usage = est.usage, quota = est.quota;
       const pct = quota ? Math.min(100, usage / quota * 100) : 0;
       el.storageMeter.style.width = (quota ? Math.max(1.5, pct) : 8) + '%';
+      const photosCount = (est.stores && est.stores.photos ? est.stores.photos.count : 0);
+      const videosCount = (est.stores && est.stores.videos ? est.stores.videos.count : 0);
       el.storageNote.innerHTML = Store.mode === 'idb'
         ? 'IndexedDB 사용 중 · 전체 ' + U.fmtBytes(usage) + (quota ? ' / ' + U.fmtBytes(quota) + ' (' + pct.toFixed(1) + '%)' : '') +
-          '<br />사진 ' + (await this.bytesOf('photos')).count + '장, 영상 ' + (await this.bytesOf('videos')).count + '개를 포함해 ' + totalItems + '개 항목.'
+          '<br />사진 ' + photosCount + '장, 영상 ' + videosCount + '개를 포함해 ' + est.totalItems + '개 항목.'
         : '⚠️ IndexedDB를 쓸 수 없어 <b>메모리 저장</b>으로 동작 중입니다. 새로고침하면 올린 파일이 사라질 수 있어요.<br />파일을 <code>file://</code>로 열지 말고 <code>python3 -m http.server</code>나 정적 호스팅으로 열어 주세요.';
     },
 

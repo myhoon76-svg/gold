@@ -281,6 +281,41 @@
         out[name] = (await this.all(name)).length;
       }
       return out;
+    },
+    /* 보관함별 항목 수 · 용량 합계 (IndexedDB에 담긴 Blob 크기 + 문자열 길이) */
+    async usageBreakdown() {
+      const out = { stores: {}, totalItems: 0, totalBytes: 0 };
+      for (const name of STORES) {
+        const items = await this.all(name);
+        let bytes = 0;
+        items.forEach(it => {
+          Object.keys(it).forEach(k => {
+            const v = it[k];
+            if (U.isBlobish(v)) bytes += v.size || 0;
+            else if (typeof v === 'string') bytes += v.length;
+          });
+        });
+        out.stores[name] = { count: items.length, bytes };
+        out.totalItems += items.length;
+        out.totalBytes += bytes;
+      }
+      return out;
+    },
+    /* 브라우저 저장 사용량/할당량 + IndexedDB 합계 — 사진첩 용량 표시와 설정 저장 현황이 함께 씁니다 */
+    async estimate() {
+      const bd = await this.usageBreakdown();
+      let usage = bd.totalBytes, quota = 0, supported = false;
+      if (navigator.storage && navigator.storage.estimate) {
+        try {
+          const est = await navigator.storage.estimate();
+          if (est && typeof est.usage === 'number') {
+            usage = est.usage || bd.totalBytes;
+            quota = est.quota || 0;
+            supported = true;
+          }
+        } catch (e) { /* noop */ }
+      }
+      return { usage, quota, supported, totalBytes: bd.totalBytes, totalItems: bd.totalItems, stores: bd.stores };
     }
   };
   CY.store = Store;

@@ -367,6 +367,15 @@ a{color:var(--orange-deep)}
 }
 .filter-row.tools .result-count{margin-left:auto}
 
+/* 사진첩 저장 용량 표시 */
+.storage-row{gap:8px}
+.storage-badge{font-family:var(--mono);font-size:10.5px;color:var(--ink-soft);background:#fff;border:1px solid var(--line);border-radius:999px;padding:3px 10px;white-space:nowrap}
+.storage-badge b{color:var(--ink);font-weight:600}
+.storage-mini{flex:1;min-width:70px;max-width:190px;height:6px;border-radius:99px;background:#eae3d6;overflow:hidden}
+.storage-mini i{display:block;height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,var(--orange),#ffb08a);transition:width .25s ease}
+.storage-sub{font-family:var(--mono);font-size:9.5px;color:var(--muted);white-space:nowrap}
+.upload-storage-note{font-family:var(--mono);font-size:10px;color:var(--ink-soft);background:var(--cream-2);border:1px solid var(--line);border-radius:6px;padding:5px 8px}
+
 /* ───────── 사진첩 ───────── */
 .photo-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:13px}
 .photo-card{
