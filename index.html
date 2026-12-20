@@ -244,8 +244,20 @@
             <p>올리고, 자르고, 물들이고, 자막까지 — 브라우저 안에서 편집해 WebM으로 저장.</p>
           </div>
           <div class="panel-actions">
-            <button class="btn primary" id="uploadVideoBtn" type="button">＋ 영상 올리기</button>
-            <input id="videoInput" type="file" accept="video/mp4,video/webm,video/quicktime,video/*" hidden />
+            <button class="btn primary" id="uploadVideoBtn" type="button">＋ 동영상 올리기</button>
+            <button class="btn ghost sm" id="uploadVideoFolderBtn" type="button" title="폴더를 통째로 골라 안의 동영상만 한꺼번에 담기">📁 폴더 올리기</button>
+            <button class="btn ghost sm" id="videoDedupeBtn" type="button" title="똑같은 동영상을 찾아 한 편씩만 남기고 정리">🧹 중복 정리</button>
+            <input id="videoInput" type="file" accept="video/mp4,video/webm,video/quicktime,video/*,.mp4,.mov,.webm,.m4v,.avi,.mkv" multiple hidden />
+            <input id="videoFolderInput" type="file" webkitdirectory directory multiple hidden />
+          </div>
+        </div>
+
+        <div class="filterbar video-filterbar">
+          <div class="filter-row storage-row">
+            <span class="filter-label">용량</span>
+            <span class="storage-badge" id="videoStorageBadge">💾 사용 중 <b id="videoStorageUsed">…</b> / 최대 <b id="videoStorageQuota">…</b></span>
+            <span class="storage-mini" aria-hidden="true"><i id="videoStorageBar"></i></span>
+            <span class="storage-sub" id="videoStorageSub"></span>
           </div>
         </div>
 
@@ -255,7 +267,7 @@
             <ul class="video-list" id="videoList"></ul>
             <div class="dropzone" id="videoDrop">
               <span aria-hidden="true">🎞️</span>
-              <p><b>MP4 · WebM · MOV</b> 파일을 여기로 끌어다 놓아도 됩니다</p>
+              <p><b>MP4 · WebM · MOV</b> 파일이나 폴더를 여기로 끌어다 놓아도 됩니다</p>
             </div>
           </div>
 
@@ -345,7 +357,7 @@
         <div class="preset-strip">
           <h3>저장한 편집 프리셋 <span id="presetCount">0</span></h3>
           <div class="preset-list" id="presetList"></div>
-          <p class="panel-foot">렌더링은 재생 속도·필터·자막을 그대로 구워 WebM 파일을 만듭니다. 길이가 긴 영상은 그만큼 시간이 걸려요.</p>
+          <p class="panel-foot">렌더링은 재생 속도·필터·자막을 그대로 구워 WebM 파일을 만듭니다. 길이가 긴 영상은 그만큼 시간이 걸려요. 동영상 여러 편이나 폴더를 이 화면으로 끌어다 놓아도 바로 올릴 수 있고, 같은 동영상은 내용 해시로 비교해 한 번만 담겨요. 올린 동영상은 이 브라우저(IndexedDB)에 저장됩니다.</p>
         </div>
       </section>
 
@@ -585,6 +597,15 @@
     <span class="photo-drop-ico" aria-hidden="true">📥</span>
     <p class="photo-drop-title">여기에 사진이나 폴더를 놓으면 바로 올릴 수 있어요</p>
     <p class="photo-drop-sub">폴더를 놓으면 하위 폴더 안의 사진까지 차례대로 모아 올려요</p>
+  </div>
+</div>
+
+<!-- ───────── 동영상 드래그 앤 드롭 안내 ───────── -->
+<div class="photo-drop-overlay video-drop-overlay" id="videoDropOverlay" aria-hidden="true" hidden>
+  <div class="photo-drop-card">
+    <span class="photo-drop-ico" aria-hidden="true">📥</span>
+    <p class="photo-drop-title">여기에 동영상이나 폴더를 놓으면 바로 올릴 수 있어요</p>
+    <p class="photo-drop-sub">폴더를 놓으면 하위 폴더 안의 동영상까지 차례대로 모아 올려요</p>
   </div>
 </div>
 

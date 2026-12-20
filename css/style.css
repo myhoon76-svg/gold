@@ -809,6 +809,12 @@ a{color:var(--orange-deep)}
 .toast.upload-progress .up-bar i{display:block;height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,var(--orange),#ffb08a);transition:width .12s linear}
 .upload-many-note{background:var(--orange-mist);border:1px solid var(--orange-soft);border-radius:8px;padding:7px 9px;color:var(--ink-soft)}
 
+
+/* ───────── 동영상 탭 저장 용량 · 드래그 앤 드롭 ───────── */
+.video-filterbar{margin-bottom:12px}
+.video-drop-overlay{z-index:161}
+.v-sub.v-note{color:var(--orange-deep);opacity:.9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
 /* ───────── 반응형 ───────── */
 @media (max-width:980px){
   body{padding:14px 10px 30px}

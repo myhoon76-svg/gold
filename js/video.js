@@ -6,12 +6,158 @@
   'use strict';
   const U = CY.util;
 
+  /* ───────── 동영상 판별 · 드롭 수집 · 대용량 안전 해시 도우미 ───────── */
+  const VIDEO_EXT_RE = /\.(mp4|m4v|mov|webm|mkv|avi|ogv|3gp|mpg|mpeg|ts)$/i;
+  function isVideoFile(file) {
+    if (!file) return false;
+    const type = String(file.type || '').toLowerCase();
+    if (type.indexOf('video/') === 0) return true;
+    return VIDEO_EXT_RE.test(file.name || '');
+  }
+  function videoMime(file) {
+    const t = String((file && file.type) || '');
+    if (t) return t;
+    const n = String((file && file.name) || '').toLowerCase();
+    if (/\.webm$/.test(n)) return 'video/webm';
+    if (/\.mov$/.test(n)) return 'video/quicktime';
+    if (/\.mkv$/.test(n)) return 'video/x-matroska';
+    if (/\.avi$/.test(n)) return 'video/x-msvideo';
+    return 'video/mp4';
+  }
+  function filePath(f) {
+    return (f && (f._relPath || f.webkitRelativePath || f.name)) || '';
+  }
+  function sortByPath(files) {
+    return files.slice().sort((a, b) => filePath(a).localeCompare(filePath(b), 'ko', { numeric: true, sensitivity: 'base' }));
+  }
+  function readEntriesAll(reader) {
+    return new Promise((resolve, reject) => {
+      const out = [];
+      const next = () => reader.readEntries(batch => {
+        if (!batch || !batch.length) { resolve(out); return; }
+        for (let i = 0; i < batch.length; i++) out.push(batch[i]);
+        next();
+      }, reject);
+      next();
+    });
+  }
+  async function walkEntry(entry, out, depth) {
+    if (!entry || (depth || 0) > 12) return;
+    if (entry.isFile) {
+      const file = await new Promise(resolve => entry.file(resolve, () => resolve(null))).catch(() => null);
+      if (file && isVideoFile(file)) {
+        if (!file.webkitRelativePath && entry.fullPath) {
+          try { file._relPath = String(entry.fullPath).replace(/^\//, ''); } catch (e) { /* noop */ }
+        }
+        out.push(file);
+      }
+      return;
+    }
+    if (entry.isDirectory) {
+      let children = [];
+      try { children = await readEntriesAll(entry.createReader()); } catch (e) { children = []; }
+      for (let i = 0; i < children.length; i++) await walkEntry(children[i], out, (depth || 0) + 1);
+    }
+  }
+  function hasDraggedFiles(e) {
+    const dt = e && e.dataTransfer;
+    if (!dt) return false;
+    const types = dt.types ? Array.prototype.slice.call(dt.types) : [];
+    return types.indexOf('Files') !== -1 || (dt.files && dt.files.length > 0) || (dt.items && dt.items.length > 0 && types.length === 0);
+  }
+
+  /* ───────── 동영상 내용 기반 해시 (중복 동영상 판별) ─────────
+     8MB 이하는 파일 전체를 SHA-256, 큰 동영상은 메모리 폭발을 막기 위해
+     크기 + 앞 2MB + 가운데 1MB + 뒤 2MB 샘플만 읽어 해시합니다. */
+  const HASH_FULL_LIMIT = 8 * 1024 * 1024;
+  const HASH_SAMPLE = 2 * 1024 * 1024;
+  function bytesToHex(bytes) {
+    let s = '';
+    for (let i = 0; i < bytes.length; i++) s += bytes[i].toString(16).padStart(2, '0');
+    return s;
+  }
+  /* crypto.subtle을 쓸 수 없는 환경(http LAN 등 비보안 출처)을 위한 내장 SHA-256 */
+  function sha256Fallback(data) {
+    const K = [
+      0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+      0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+      0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+      0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+      0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+      0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+      0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+      0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+    ];
+    const H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    const len = data.length;
+    const padded = new Uint8Array((((len + 9 + 63) >> 6) << 6));
+    padded.set(data);
+    padded[len] = 0x80;
+    const dv = new DataView(padded.buffer);
+    const bitLen = len * 8;
+    dv.setUint32(padded.length - 8, Math.floor(bitLen / 0x100000000), false);
+    dv.setUint32(padded.length - 4, bitLen >>> 0, false);
+    const w = new Uint32Array(64);
+    const rotr = (x, n) => (x >>> n) | (x << (32 - n));
+    for (let off = 0; off < padded.length; off += 64) {
+      for (let i = 0; i < 16; i++) w[i] = dv.getUint32(off + i * 4, false);
+      for (let i = 16; i < 64; i++) {
+        const s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+        const s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+        w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+      }
+      let a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+      for (let i = 0; i < 64; i++) {
+        const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+        const ch = (e & f) ^ (~e & g);
+        const t1 = (h + S1 + ch + K[i] + w[i]) >>> 0;
+        const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+        const maj = (a & b) ^ (a & c) ^ (b & c);
+        const t2 = (S0 + maj) >>> 0;
+        h = g; g = f; f = e; e = (d + t1) >>> 0;
+        d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+      }
+      H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0; H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;
+      H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0; H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;
+    }
+    return H.map(x => x.toString(16).padStart(8, '0')).join('');
+  }
+  async function hashBlob(blob) {
+    if (!blob) return null;
+    try {
+      let buf;
+      if (blob.size <= HASH_FULL_LIMIT) {
+        buf = await blob.arrayBuffer();
+      } else {
+        const midLen = HASH_SAMPLE / 2;
+        const midStart = Math.max(0, Math.floor(blob.size / 2) - midLen / 2);
+        const parts = await Promise.all([
+          blob.slice(0, HASH_SAMPLE).arrayBuffer(),
+          blob.slice(midStart, midStart + midLen).arrayBuffer(),
+          blob.slice(Math.max(0, blob.size - HASH_SAMPLE)).arrayBuffer()
+        ]);
+        const tag = new TextEncoder().encode('VID-SAMPLE-V1:' + blob.size + ':');
+        buf = new Uint8Array(tag.length + parts.reduce((n, p) => n + p.byteLength, 0));
+        buf.set(tag, 0);
+        let off = tag.length;
+        parts.forEach(p => { buf.set(new Uint8Array(p), off); off += p.byteLength; });
+      }
+      if (window.crypto && crypto.subtle && crypto.subtle.digest) {
+        return bytesToHex(new Uint8Array(await crypto.subtle.digest('SHA-256', buf)));
+      }
+      return sha256Fallback(new Uint8Array(buf));
+    } catch (e) { return null; }
+  }
+
   const state = {
     videos: [],
     current: null,
     urls: {},
     thumbUrls: {},
     loading: false,
+    saving: false,
+    deduping: false,
+    storage: null,
     settings: {
       filter: 'original',
       brightness: 100,
@@ -50,6 +196,8 @@
 
     async init() {
       ['videoList', 'videoCount', 'videoInput', 'uploadVideoBtn', 'videoDrop', 'editorCard',
+        'uploadVideoFolderBtn', 'videoFolderInput', 'videoDedupeBtn', 'videoDropOverlay',
+        'videoStorageBadge', 'videoStorageUsed', 'videoStorageQuota', 'videoStorageBar', 'videoStorageSub',
         'editorCanvas', 'stageEmpty', 'stageBadge', 'stageSubtitleTop', 'stageSubtitleBottom',
         'trimStart', 'trimEnd', 'trimLabel', 'trimStartLabel', 'trimEndLabel',
         'filterChips', 'filterLabel', 'brightness', 'brightnessOut', 'contrast', 'contrastOut',
@@ -66,6 +214,7 @@
       this.bind();
       await this.load();
       await this.renderPresets();
+      await this.refreshStorage();
       this.paintUI();
     },
 
@@ -151,6 +300,34 @@
     async load() {
       state.videos = (await CY.store.all('videos')).sort((a, b) => (b.created || 0) - (a.created || 0));
       this.renderList();
+      await this.refreshStorage();
+    },
+
+    /* ───────── 저장 용량 표시 (사진첩과 같은 CY.store.estimate 사용) ───────── */
+    async refreshStorage() {
+      let est = null;
+      try { est = await CY.store.estimate(); } catch (e) { est = null; }
+      if (!est) return null;
+      state.storage = est;
+      const quotaTxt = est.quota ? ('약 ' + U.fmtBytes(est.quota)) : '알 수 없음';
+      if (el.videoStorageUsed) el.videoStorageUsed.textContent = U.fmtBytes(est.usage);
+      if (el.videoStorageQuota) el.videoStorageQuota.textContent = quotaTxt;
+      if (el.videoStorageBar) {
+        const pct = est.quota ? Math.min(100, est.usage / est.quota * 100) : 0;
+        el.videoStorageBar.style.width = (est.quota ? (est.usage > 0 ? Math.max(2, pct) : 0) : 8) + '%';
+      }
+      if (el.videoStorageSub) {
+        const uploaded = (est.stores && est.stores.videos ? est.stores.videos.count : 0);
+        const usingEstimate = est.supported && est.quota;
+        el.videoStorageSub.textContent = '올린 영상 ' + uploaded + '편 · ' +
+          (usingEstimate ? ((est.usage / est.quota) * 100).toFixed(1) + '% 사용' : 'IndexedDB 합계 기준');
+      }
+      if (el.videoStorageBadge) {
+        el.videoStorageBadge.title = (est.supported && est.quota)
+          ? '브라우저가 알려 준 이 사이트의 저장 사용량 · 최대 할당량'
+          : '브라우저가 용량 정보를 주지 않아 IndexedDB에 담긴 합계로 표시합니다';
+      }
+      return est;
     },
     renderList() {
       const list = el.videoList;
@@ -179,8 +356,15 @@
         } else thumb.textContent = '🎞️';
         const meta = document.createElement('span');
         meta.className = 'v-meta';
+        const noteParts = [];
+        if (v.category) noteParts.push(v.category);
+        if (Array.isArray(v.tags) && v.tags.length) noteParts.push.apply(noteParts, v.tags);
+        if (v.memo) noteParts.push(v.memo);
+        const note = noteParts.join(' · ');
         meta.innerHTML = '<span class="v-name">' + U.esc(v.name) + '</span>' +
-          '<span class="v-sub">' + U.fmtClock(v.duration || 0) + ' · ' + U.fmtBytes(v.size) + '</span>';
+          '<span class="v-sub">' + U.fmtClock(v.duration || 0) + ' · ' + U.fmtBytes(v.size) +
+          (v.date ? ' · ' + U.esc(U.fmtDate(v.date)) : '') + '</span>' +
+          (note ? '<span class="v-sub v-note" title="' + U.esc(note) + '">' + U.esc(note) + '</span>' : '');
         const del = document.createElement('button');
         del.type = 'button'; del.className = 'v-del'; del.textContent = '✕';
         del.setAttribute('aria-label', v.name + ' 삭제');
@@ -236,10 +420,12 @@
         el.stage.style.aspectRatio = '16 / 9';
       }
       if (state.urls[id]) { URL.revokeObjectURL(state.urls[id]); delete state.urls[id]; }
+      if (state.thumbUrls[id]) { URL.revokeObjectURL(state.thumbUrls[id]); delete state.thumbUrls[id]; }
       await CY.store.del('videos', id);
       await this.load();
       this.draw();
       this.paintUI();
+      if (CY.settings && CY.settings.refresh) { try { CY.settings.refresh(); } catch (e) { /* noop */ } }
       U.toast('영상을 지웠어요.');
     },
 
@@ -249,21 +435,43 @@
       el.videoInput.addEventListener('change', () => {
         const files = Array.from(el.videoInput.files || []);
         el.videoInput.value = '';
-        if (files.length) this.addFiles(files);
+        if (files.length) this.openUpload(files);
       });
+
+      /* 📁 폴더 통째로 올리기: 폴더 안(하위 폴더 포함)의 동영상만 추려서 모달로 */
+      if (el.uploadVideoFolderBtn && el.videoFolderInput) {
+        el.uploadVideoFolderBtn.addEventListener('click', () => el.videoFolderInput.click());
+        el.videoFolderInput.addEventListener('change', () => {
+          const all = Array.from(el.videoFolderInput.files || []);
+          el.videoFolderInput.value = '';
+          const files = sortByPath(all.filter(isVideoFile));
+          if (!files.length) {
+            U.toast(all.length
+              ? '고른 폴더에 올릴 수 있는 동영상이 없어요. (mp4 · mov · webm · m4v · avi · mkv)'
+              : '폴더를 고르면 그 안의 동영상을 한꺼번에 모아 올려요.', all.length ? 'bad' : undefined);
+            return;
+          }
+          this.openUpload(files);
+        });
+      }
+
+      /* 🧹 중복 동영상 정리 */
+      if (el.videoDedupeBtn) el.videoDedupeBtn.addEventListener('click', () => this.cleanDuplicates());
+
       const dz = el.videoDrop;
       dz.addEventListener('click', () => el.videoInput.click());
       ['dragenter', 'dragover'].forEach(ev => dz.addEventListener(ev, (e) => {
-        e.preventDefault(); dz.classList.add('is-over');
+        e.preventDefault();
+        try { e.dataTransfer.dropEffect = 'copy'; } catch (err) { /* noop */ }
+        dz.classList.add('is-over');
       }));
-      ['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, (e) => {
+      ['dragleave'].forEach(ev => dz.addEventListener(ev, (e) => {
         e.preventDefault(); dz.classList.remove('is-over');
       }));
-      dz.addEventListener('drop', (e) => {
-        const files = Array.from((e.dataTransfer && e.dataTransfer.files) || []).filter(f => /^video\//.test(f.type) || /\.(mp4|webm|mov|m4v)$/i.test(f.name));
-        if (files.length) this.addFiles(files);
-        else U.toast('영상 파일이 아니에요.');
-      });
+      dz.addEventListener('drop', () => { dz.classList.remove('is-over'); });
+
+      /* 드래그 앤 드롭 (동영상 파일 · 폴더 모두, 문서 전체에서) */
+      this.bindDrop();
 
       el.trimStart.addEventListener('input', () => {
         const v = state.settings;
@@ -323,38 +531,306 @@
       window.addEventListener('resize', U.debounce(() => this.paintSubSize(), 150));
     },
 
-    async addFiles(files) {
-      if (!files.length) return;
-      U.toast(files.length + '개 영상을 확인하는 중…');
-      let ok = 0, bad = 0;
-      for (const file of files) {
-        if (!/^video\//.test(file.type) && !/\.(mp4|webm|mov|m4v)$/i.test(file.name)) { bad++; continue; }
-        try {
-          const info = await this.probe(file);
-          if (!info.duration) throw new Error('길이를 읽을 수 없음');
-          await CY.store.put('videos', {
-            id: U.uid('vid'),
-            name: file.name,
-            type: file.type || 'video/mp4',
-            size: file.size,
-            duration: info.duration,
-            thumb: info.thumb,
-            blob: file,
-            created: Date.now()
-          });
-          ok++;
-        } catch (e) {
-          console.warn('영상 추가 실패', file.name, e);
-          bad++;
+    /* ───────── 동영상 올리기 (공통 정보 모달 → 순차 저장) ───────── */
+    async openUpload(files) {
+      if (state.saving) {
+        U.toast('동영상을 담고 있어요. 진행률이 끝날 때까지 잠시만 기다려 주세요.');
+        return;
+      }
+      if (!files || !files.length) return;
+      const many = files.length >= 3;
+      const totalBytes = files.reduce((n, f) => n + (f.size || 0), 0);
+      const est = await this.refreshStorage();
+      const usageTxt = est ? U.fmtBytes(est.usage) : '—';
+      const quotaTxt = est && est.quota ? ('약 ' + U.fmtBytes(est.quota)) : '알 수 없음';
+      const storageLine = '  <p class="form-note upload-storage-note">💾 이번 선택 약 ' + U.fmtBytes(totalBytes) +
+        ' · 현재 사용 중 ' + usageTxt + ' / 최대 ' + quotaTxt + '</p>';
+      const cats = ['여행', '가족모임', '일상', '행사', '기타'];
+      const body = '' +
+        '<div class="form-grid">' +
+        '  <p class="form-note"><b>' + files.length + '편</b>을 올립니다' + (totalBytes ? ' (약 ' + U.fmtBytes(totalBytes) + ')' : '') + '. 공통 정보를 먼저 정하면 영상 한 편씩 차례대로 담아요.</p>' +
+        storageLine +
+        (many
+          ? '  <p class="form-note upload-many-note">🎬 동영상이 ' + files.length + '편으로 많아요! 한 편씩 차례대로 해시·썸네일을 확인해 저장하면서 아래에 <b>진행률(예: 1 / ' + files.length + '편 담는 중…)</b>을 보여 드릴게요. 담는 동안 탭을 닫지 말고 잠시만 기다려 주세요.</p>'
+          : '') +
+        '  <label>촬영 날짜<input type="date" id="upvDate" value="' + U.todayISO() + '" /></label>' +
+        '  <label>분류<select id="upvCategory"><option value="">선택 없음</option>' +
+        cats.map(c => '<option value="' + U.esc(c) + '">' + U.esc(c) + '</option>').join('') + '</select></label>' +
+        '  <label>메모<input type="text" id="upvMemo" maxlength="80" placeholder="예: 2026 겨울 여행, 주현 생일" /></label>' +
+        '  <p class="form-note">동영상은 압축·변환 없이 원본 그대로 이 브라우저(IndexedDB)에만 저장됩니다. 같은 동영상은 내용 해시로 비교해 자동으로 한 번만 담겨요. 브라우저가 재생할 수 없는 형식(AVI·MKV 등)은 건너뛸 수 있어요.</p>' +
+        '</div>';
+      const foot = '<button class="btn ghost" type="button" data-close="modal">취소</button>' +
+        '<button class="btn primary" type="button" id="upvSave">동영상 ' + files.length + '편 담기</button>';
+      CY.modal.open({ title: '🎬 동영상 올리기', body, foot });
+      document.getElementById('upvSave').addEventListener('click', async () => {
+        const date = document.getElementById('upvDate').value || U.todayISO();
+        const category = document.getElementById('upvCategory').value;
+        const memo = document.getElementById('upvMemo').value.trim();
+        CY.modal.close();
+        await this.saveFiles(files, { date, category, memo });
+      });
+    },
+
+    /* 진행률 토스트: '3 / 20편 담는 중…' + 막대 */
+    showUploadProgress(total) {
+      const stack = document.getElementById('toastStack');
+      if (!stack) return null;
+      const box = document.createElement('div');
+      box.className = 'toast upload-progress';
+      box.setAttribute('role', 'status');
+      box.innerHTML = '<span class="up-line"><span class="up-text">0 / ' + total + '편 담는 중…</span><b class="up-pct">0%</b></span>' +
+        '<span class="up-bar"><i></i></span>';
+      stack.appendChild(box);
+      return box;
+    },
+    updateUploadProgress(box, current, total) {
+      if (!box) return;
+      const pct = total ? Math.round(current / total * 100) : 100;
+      const t = box.querySelector('.up-text');
+      const p = box.querySelector('.up-pct');
+      const bar = box.querySelector('.up-bar i');
+      if (t) t.textContent = current + ' / ' + total + '편 담는 중…';
+      if (p) p.textContent = pct + '%';
+      if (bar) bar.style.width = pct + '%';
+    },
+    finishUploadProgress(box) {
+      if (box && box.parentNode) box.parentNode.removeChild(box);
+    },
+
+    /* 용량이 큰 동영상은 한 편씩 해시 → 확인(썸네일·길이) → IndexedDB 저장을 순차 처리 */
+    async saveFiles(files, meta) {
+      meta = meta || {};
+      const total = files.length;
+      let ok = 0, dup = 0, fail = 0, i = 0;
+      state.saving = true;
+      [el.uploadVideoBtn, el.uploadVideoFolderBtn, el.videoDedupeBtn].forEach(b => { if (b) b.disabled = true; });
+      const prog = total >= 1 ? this.showUploadProgress(total) : null;
+      try {
+        /* 이미 담긴 동영상의 해시(없는 기존 동영상은 지금 계산해 저장) + 이번 배치에서 담은 해시 */
+        const existing = await CY.store.all('videos');
+        const seen = new Set();
+        for (const item of existing) {
+          let changed = false;
+          if (!item.hash) { item.hash = await hashBlob(item.blob); changed = true; }
+          if (!item.origHash) { item.origHash = item.hash || await hashBlob(item.blob); changed = true; }
+          if (item.hash) seen.add(item.hash);
+          if (item.origHash) seen.add(item.origHash);
+          if (changed) { try { await CY.store.put('videos', item); } catch (e) { /* noop */ } }
+          await new Promise(resolve => setTimeout(resolve, 0));
         }
+        for (let n = 0; n < total; n++) {
+          const file = files[n];
+          this.updateUploadProgress(prog, n + 1, total);
+          if (!isVideoFile(file)) { fail++; continue; }
+          try {
+            const origHash = await hashBlob(file);
+            if (origHash && seen.has(origHash)) { dup++; continue; }
+            const info = await this.probe(file);
+            if (!info.duration) throw new Error('길이를 읽을 수 없음');
+            await CY.store.put('videos', {
+              id: U.uid('vid'),
+              name: file.name,
+              type: videoMime(file),
+              size: file.size,
+              duration: info.duration,
+              thumb: info.thumb,
+              blob: file,
+              hash: origHash,
+              origHash: origHash,
+              date: meta.date || U.todayISO(),
+              category: meta.category || '',
+              tags: [],
+              memo: meta.memo || '',
+              created: Date.now() + i++
+            });
+            if (origHash) seen.add(origHash);
+            ok++;
+          } catch (e) {
+            console.warn('영상 추가 실패', file.name, e);
+            fail++;
+          }
+          // 진행률 표시가 멈추지 않도록 매 편마다 이벤트 루프에 양보
+          await new Promise(resolve => setTimeout(resolve, 0));
+        }
+      } finally {
+        this.finishUploadProgress(prog);
+        state.saving = false;
+        [el.uploadVideoBtn, el.uploadVideoFolderBtn, el.videoDedupeBtn].forEach(b => { if (b) b.disabled = false; });
       }
       await this.load();
-      if (ok) {
-        U.toast(ok + '개 영상을 보관함에 담았어요' + (bad ? ' · ' + bad + '개는 재생 불가' : ''), bad ? 'bad' : 'good');
-        if (!state.current) this.selectVideo(state.videos[0].id);
-      } else {
-        U.toast('브라우저가 재생할 수 없는 형식이에요. MP4(H.264)·WebM으로 변환해 주세요.', 'bad');
+      if (CY.settings && CY.settings.refresh) { try { CY.settings.refresh(); } catch (e) { /* noop */ } }
+      if (ok && !state.current) { try { this.selectVideo(state.videos[0].id); } catch (e) { /* noop */ } }
+      let msg;
+      if (dup > 0) msg = (ok > 0 ? ok + '편 담았어요' : '새로 담은 동영상은 없어요') + ' (중복 ' + dup + '편 제외)';
+      else if (ok > 0) msg = ok + '편을 동영상 보관함에 담았어요';
+      else msg = '브라우저가 재생할 수 없는 형식이에요. MP4(H.264)·WebM으로 변환해 주세요.';
+      if (fail) msg += ' · ' + fail + '편 실패';
+      U.toast(msg, fail ? 'bad' : 'good');
+    },
+
+    /* ───────── 🧹 중복 동영상 정리 ───────── */
+    async cleanDuplicates() {
+      if (state.saving) { U.toast('동영상을 담고 있어요. 진행률이 끝날 때까지 잠시만 기다려 주세요.'); return; }
+      if (state.deduping) return;
+      state.deduping = true;
+      const btn = el.videoDedupeBtn;
+      const origHTML = btn ? btn.innerHTML : '';
+      if (btn) { btn.disabled = true; btn.textContent = '🧹 확인 중…'; }
+      try {
+        const all = await CY.store.all('videos');
+        for (const item of all) {
+          let changed = false;
+          if (!item.hash) { item.hash = await hashBlob(item.blob); changed = true; }
+          if (!item.origHash) { item.origHash = item.hash || await hashBlob(item.blob); changed = true; }
+          if (changed) { try { await CY.store.put('videos', item); } catch (e) { /* noop */ } }
+          await new Promise(resolve => setTimeout(resolve, 0));
+        }
+        const groups = new Map();
+        all.forEach(it => {
+          const k = it.hash || it.origHash;
+          if (!k) return;
+          if (!groups.has(k)) groups.set(k, []);
+          groups.get(k).push(it);
+        });
+        const dupGroups = Array.from(groups.values()).filter(g => g.length > 1);
+        const dupCount = dupGroups.reduce((n, g) => n + g.length - 1, 0);
+        if (!dupCount) {
+          U.toast('중복된 동영상이 없어요', 'good');
+          return;
+        }
+        if (!confirm('똑같은 동영상 ' + dupCount + '편을 찾았어요. 한 편씩만 남기고 지울까요?')) return;
+        let removed = 0, freed = 0;
+        for (const g of dupGroups) {
+          /* 가장 오래된(created 최소) 한 편만 남김 */
+          g.sort((a, b) => (a.created || 0) - (b.created || 0) || String(a.id).localeCompare(String(b.id)));
+          for (let k = 1; k < g.length; k++) {
+            const victim = g[k];
+            try {
+              await CY.store.del('videos', victim.id);
+              if (state.urls[victim.id]) { try { URL.revokeObjectURL(state.urls[victim.id]); } catch (e) { /* noop */ } delete state.urls[victim.id]; }
+              if (state.thumbUrls[victim.id]) { try { URL.revokeObjectURL(state.thumbUrls[victim.id]); } catch (e) { /* noop */ } delete state.thumbUrls[victim.id]; }
+              if (state.current && state.current.id === victim.id) {
+                this.stopPreview();
+                state.current = null;
+                state.video.removeAttribute('src');
+                try { state.video.load(); } catch (e) { /* noop */ }
+                el.stageEmpty.hidden = false;
+                if (el.renderBtn) el.renderBtn.disabled = true;
+                if (el.presetBtn) el.presetBtn.disabled = true;
+                if (el.renderResult) el.renderResult.hidden = true;
+                if (state.stage) state.stage.style.aspectRatio = '16 / 9';
+              }
+              freed += (victim.blob && victim.blob.size) || 0;
+              removed++;
+            } catch (e) { console.warn('중복 동영상 삭제 실패', victim.id, e); }
+          }
+        }
+        await this.load();
+        this.draw();
+        this.paintUI();
+        if (CY.settings && CY.settings.refresh) { try { CY.settings.refresh(); } catch (e) { /* noop */ } }
+        U.toast('똑같은 동영상 ' + removed + '편을 정리했어요' + (freed ? ' · ' + U.fmtBytes(freed) + ' 절약' : ''), 'good');
+      } catch (e) {
+        console.warn('동영상 중복 정리 실패', e);
+        U.toast('중복 동영상을 확인하는 중 문제가 생겼어요.', 'bad');
+      } finally {
+        state.deduping = false;
+        if (btn) { btn.disabled = false; btn.innerHTML = origHTML; }
       }
+    },
+
+    /* ───────── 드래그 앤 드롭 (동영상 파일 · 폴더 모두 지원) ───────── */
+    /* drop 이벤트 직후 dataTransfer가 비워지므로, items/files는 첫 await 전에 동기적으로 붙잡습니다. */
+    async collectDroppedData(dataTransfer) {
+      const entries = [];
+      const plain = [];
+      const items = dataTransfer && dataTransfer.items ? Array.from(dataTransfer.items) : [];
+      for (const it of items) {
+        if (it.kind && it.kind !== 'file') continue;
+        let entry = null;
+        try { entry = typeof it.webkitGetAsEntry === 'function' ? it.webkitGetAsEntry() : null; } catch (err) { entry = null; }
+        if (entry) { entries.push(entry); continue; }
+        let f = null;
+        try { f = typeof it.getAsFile === 'function' ? it.getAsFile() : null; } catch (err) { f = null; }
+        if (!f && it.file) f = it.file; // 테스트용 가짜 항목
+        if (f) plain.push(f);
+      }
+      if (!entries.length && !plain.length && dataTransfer && dataTransfer.files) {
+        Array.from(dataTransfer.files).forEach(f => plain.push(f));
+      }
+      let files = [];
+      if (entries.length) {
+        for (const en of entries) await walkEntry(en, files, 0);
+      }
+      plain.forEach(f => { if (isVideoFile(f)) files.push(f); });
+      return sortByPath(files);
+    },
+
+    bindDrop() {
+      const ov = el.videoDropOverlay;
+      if (!ov) return;
+      let depth = 0;
+
+      const canDrop = () => {
+        if (CY.lock && !CY.lock.isUnlocked()) return false;
+        if (CY.app && CY.app.currentTab && CY.app.currentTab !== 'video') return false;
+        const modal = document.getElementById('modal');
+        const lb = document.getElementById('lightbox');
+        const fr = document.getElementById('frameMode');
+        if ((modal && !modal.hidden) || (lb && !lb.hidden) || (fr && !fr.hidden)) return false;
+        return true;
+      };
+      const hide = () => {
+        depth = 0;
+        if (!ov.hidden) ov.hidden = true;
+        document.documentElement.classList.remove('is-video-dragging');
+      };
+
+      document.addEventListener('dragenter', (e) => {
+        if (!hasDraggedFiles(e) || !canDrop()) return;
+        e.preventDefault();
+        depth++;
+        ov.hidden = false;
+        document.documentElement.classList.add('is-video-dragging');
+      });
+      document.addEventListener('dragover', (e) => {
+        if (!hasDraggedFiles(e) || !canDrop()) return;
+        e.preventDefault();
+        try { e.dataTransfer.dropEffect = 'copy'; } catch (err) { /* noop */ }
+        if (ov.hidden) ov.hidden = false;
+      });
+      document.addEventListener('dragleave', (e) => {
+        if (!e.dataTransfer) return;
+        depth = Math.max(0, depth - 1);
+        if (depth === 0) hide();
+      });
+      document.addEventListener('drop', async (e) => {
+        const dt = e.dataTransfer;
+        if (!dt) return;
+        const allowed = canDrop();
+        hide();
+        if (!allowed || !hasDraggedFiles(e)) return;
+        e.preventDefault();
+        if (state.saving) { U.toast('동영상을 담고 있어요. 잠시만 기다려 주세요.'); return; }
+        let hasDir = false;
+        try {
+          const its = dt.items ? Array.from(dt.items) : [];
+          for (const it of its) {
+            const en = typeof it.webkitGetAsEntry === 'function' ? it.webkitGetAsEntry() : null;
+            if (en && en.isDirectory) { hasDir = true; break; }
+          }
+        } catch (err) { /* noop */ }
+        if (hasDir || (dt.items && dt.items.length > 1)) U.toast('놓은 동영상을 모으는 중…');
+        let files = [];
+        try { files = await this.collectDroppedData(dt); } catch (err) { console.warn('드롭한 동영상 수집 실패', err); }
+        if (!files.length) {
+          U.toast('놓은 항목에서 동영상 파일을 찾지 못했어요.', 'bad');
+          return;
+        }
+        this.openUpload(files);
+      });
+      window.addEventListener('blur', hide);
+      document.addEventListener('dragend', hide);
     },
 
     async probe(file) {
@@ -725,6 +1201,7 @@
         thumb = c.toDataURL('image/jpeg', .7);
       } catch (e) { thumb = ''; }
       const d = new Date();
+      const hash = await hashBlob(state.outputBlob);
       await CY.store.put('videos', {
         id: U.uid('vid'),
         name: '편집본 ' + U.pad(d.getMonth() + 1) + '.' + U.pad(d.getDate()) + ' ' + U.pad(d.getHours()) + ':' + U.pad(d.getMinutes()),
@@ -733,9 +1210,16 @@
         duration: Math.max(0, state.settings.end - state.settings.start) / Math.max(.5, state.settings.speed),
         thumb: thumb,
         blob: state.outputBlob,
+        hash: hash,
+        origHash: hash,
+        date: U.todayISO(),
+        category: '',
+        tags: [],
+        memo: '',
         created: Date.now()
       });
       await this.load();
+      if (CY.settings && CY.settings.refresh) { try { CY.settings.refresh(); } catch (e) { /* noop */ } }
       U.toast('편집본을 영상 보관함에 저장했어요.', 'good');
     },
 
