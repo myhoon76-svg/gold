@@ -164,7 +164,7 @@ a{color:var(--orange-deep)}
   border:2px solid var(--ink);background:#ffe9d8;
   box-shadow:3px 3px 0 var(--ink);transform:rotate(-2deg);
 }
-.avatar svg{width:100%;height:100%;display:block;image-rendering:pixelated}
+.avatar img{width:100%;height:100%;object-fit:cover;display:block;border-radius:inherit}
 .avatar-badge{
   position:absolute;right:-7px;bottom:-5px;width:24px;height:24px;
   display:grid;place-items:center;border-radius:50%;

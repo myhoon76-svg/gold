@@ -9,6 +9,7 @@
 nadia-cyworld-web/
 ├── index.html          미니홈피 한 장
 ├── css/style.css       도트 격자 · 크림 프레임 · 오렌지 포인트 디자인
+├── assets/nadia-avatar.jpg  프로필 카드 나디아 일러스트(480×480 JPEG · 59KB, 평문 일반 이미지 자산)
 ├── js/data.js          기본 사진첩 34장 매니페스트 (2011–2026)
 ├── js/store.js         IndexedDB 저장소 + 공통 유틸리티
 ├── js/vault.js         사진 암호화 보관함 (PBKDF2-SHA256 + AES-GCM-256, Web Crypto)
