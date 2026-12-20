@@ -13,10 +13,61 @@
     return path;
   }
 
+  /* ───────── 이미지 판별 · 드롭 수집 도우미 (파일 · 폴더 공통) ───────── */
+  const PHOTO_EXT_RE = /\.(jpe?g|png|webp|gif|heic|heif|bmp|avif)$/i;
+  function isImageFile(file) {
+    if (!file) return false;
+    const type = String(file.type || '').toLowerCase();
+    if (type.indexOf('image/') === 0) return true;
+    return PHOTO_EXT_RE.test(file.name || '');
+  }
+  function filePath(f) {
+    return (f && (f._relPath || f.webkitRelativePath || f.name)) || '';
+  }
+  function sortByPath(files) {
+    return files.slice().sort((a, b) => filePath(a).localeCompare(filePath(b), 'ko', { numeric: true, sensitivity: 'base' }));
+  }
+  function readEntriesAll(reader) {
+    return new Promise((resolve, reject) => {
+      const out = [];
+      const next = () => reader.readEntries(batch => {
+        if (!batch || !batch.length) { resolve(out); return; }
+        for (let i = 0; i < batch.length; i++) out.push(batch[i]);
+        next();
+      }, reject);
+      next();
+    });
+  }
+  async function walkEntry(entry, out, depth) {
+    if (!entry || (depth || 0) > 12) return;
+    if (entry.isFile) {
+      const file = await new Promise(resolve => entry.file(resolve, () => resolve(null))).catch(() => null);
+      if (file && isImageFile(file)) {
+        if (!file.webkitRelativePath && entry.fullPath) {
+          try { file._relPath = String(entry.fullPath).replace(/^\//, ''); } catch (e) { /* noop */ }
+        }
+        out.push(file);
+      }
+      return;
+    }
+    if (entry.isDirectory) {
+      let children = [];
+      try { children = await readEntriesAll(entry.createReader()); } catch (e) { children = []; }
+      for (let i = 0; i < children.length; i++) await walkEntry(children[i], out, (depth || 0) + 1);
+    }
+  }
+  function hasDraggedFiles(e) {
+    const dt = e && e.dataTransfer;
+    if (!dt) return false;
+    const types = dt.types ? Array.prototype.slice.call(dt.types) : [];
+    return types.indexOf('Files') !== -1 || (dt.files && dt.files.length > 0) || (dt.items && dt.items.length > 0 && types.length === 0);
+  }
+
   const state = {
     items: [],
     uploads: [],
     urlCache: {},
+    saving: false,
     filters: { family: 'all', theme: 'all', year: 'all', sort: 'new', q: '' },
     visible: [],
     lbIndex: -1,
@@ -30,7 +81,7 @@
 
     async init() {
       ['photoGrid', 'photoCount', 'familyChips', 'themeChips', 'yearSelect', 'sortSelect', 'photoSearch',
-        'photoEmpty', 'photoInput', 'uploadPhotoBtn', 'slideshowBtn', 'photoReset',
+        'photoEmpty', 'photoInput', 'uploadPhotoBtn', 'uploadFolderBtn', 'folderInput', 'photoDropOverlay', 'slideshowBtn', 'photoReset',
         'lightbox', 'lbImage', 'lbCaption', 'lbDate', 'lbMemo', 'lbTags', 'lbPrev', 'lbNext', 'lbClose',
         'lbForm', 'lbDateInput', 'lbMemoInput', 'lbFamilyChecks', 'lbThemeSelect', 'lbDownload', 'lbDelete', 'lbEdit', 'lbFrame',
         'frameMode', 'frameImage', 'frameDate', 'frameMemo', 'frameTag', 'frameIndex', 'frameClock',
@@ -160,6 +211,26 @@
         if (files.length) this.openUpload(files);
       });
 
+      /* 📁 폴더 통째로 올리기: 폴더 안의 이미지 파일만 추려서 모달로 */
+      if (el.uploadFolderBtn && el.folderInput) {
+        el.uploadFolderBtn.addEventListener('click', () => el.folderInput.click());
+        el.folderInput.addEventListener('change', () => {
+          const all = Array.from(el.folderInput.files || []);
+          el.folderInput.value = '';
+          const files = sortByPath(all.filter(isImageFile));
+          if (!files.length) {
+            U.toast(all.length
+              ? '고른 폴더에 올릴 수 있는 사진이 없어요. (jpg · png · webp · gif · heic · bmp · avif)'
+              : '폴더를 고르면 그 안의 사진을 한꺼번에 모아 올려요.', all.length ? 'bad' : undefined);
+            return;
+          }
+          this.openUpload(files);
+        });
+      }
+
+      /* 드래그 앤 드롭 (사진 파일 · 폴더 모두) */
+      this.bindDrop();
+
       /* 라이트박스 */
       el.lbClose.addEventListener('click', () => this.closeLightbox());
       el.lbPrev.addEventListener('click', () => this.stepLightbox(-1));
@@ -276,9 +347,18 @@
 
     /* ───────── 사진 올리기 ───────── */
     openUpload(files) {
+      if (state.saving) {
+        U.toast('사진을 담고 있어요. 진행률이 끝날 때까지 잠시만 기다려 주세요.');
+        return;
+      }
+      const many = files.length >= 10;
+      const totalBytes = files.reduce((n, f) => n + (f.size || 0), 0);
       const body = '' +
         '<div class="form-grid">' +
-        '  <p class="form-note">' + files.length + '장을 올립니다. 공통 정보를 먼저 정하고, 사진마다 메모는 나중에 고칠 수 있어요.</p>' +
+        '  <p class="form-note"><b>' + files.length + '장</b>을 올립니다' + (totalBytes ? ' (약 ' + U.fmtBytes(totalBytes) + ')' : '') + '. 공통 정보를 먼저 정하고, 사진마다 메모는 나중에 고칠 수 있어요.</p>' +
+        (many
+          ? '  <p class="form-note upload-many-note">📁 사진이 ' + files.length + '장으로 많아요! 한 장씩 차례대로 담으면서 아래에 <b>진행률(예: 3 / ' + files.length + '장 담는 중…)</b>을 보여 드릴게요. 담는 동안 탭을 닫지 말고 잠시만 기다려 주세요.</p>'
+          : '') +
         '  <label>찍은 날짜<input type="date" id="upDate" value="' + U.todayISO() + '" /></label>' +
         '  <fieldset style="border:1px dashed var(--line-2);border-radius:8px;padding:7px 9px;margin:0">' +
         '    <legend style="font-size:10px;color:var(--muted);padding:0 3px">가족 (여러 명 선택 가능)</legend>' +
@@ -303,34 +383,170 @@
       });
     },
 
+    /* 진행률 토스트: '3 / 50장 담는 중…' + 막대 */
+    showUploadProgress(total) {
+      const stack = document.getElementById('toastStack');
+      if (!stack) return null;
+      const box = document.createElement('div');
+      box.className = 'toast upload-progress';
+      box.setAttribute('role', 'status');
+      box.innerHTML = '<span class="up-line"><span class="up-text">0 / ' + total + '장 담는 중…</span><b class="up-pct">0%</b></span>' +
+        '<span class="up-bar"><i></i></span>';
+      stack.appendChild(box);
+      return box;
+    },
+    updateUploadProgress(box, current, total) {
+      if (!box) return;
+      const pct = total ? Math.round(current / total * 100) : 100;
+      const t = box.querySelector('.up-text');
+      const p = box.querySelector('.up-pct');
+      const bar = box.querySelector('.up-bar i');
+      if (t) t.textContent = current + ' / ' + total + '장 담는 중…';
+      if (p) p.textContent = pct + '%';
+      if (bar) bar.style.width = pct + '%';
+    },
+    finishUploadProgress(box) {
+      if (box && box.parentNode) box.parentNode.removeChild(box);
+    },
+
     async saveFiles(files, meta) {
+      const total = files.length;
       let ok = 0, fail = 0, i = 0;
-      U.toast('사진 ' + files.length + '장을 담는 중…');
-      for (const file of files) {
-        if (!/^image\//.test(file.type)) { fail++; continue; }
-        try {
-          const prepared = await this.prepareImage(file);
-          await CY.store.put('photos', {
-            id: U.uid('ph'),
-            name: file.name,
-            date: meta.date,
-            tags: meta.tags.slice(),
-            themes: meta.themes.slice(),
-            memo: meta.memo + (files.length > 1 ? '' : ''),
-            w: prepared.w, h: prepared.h,
-            blob: prepared.blob,
-            thumb: prepared.thumb,
-            created: Date.now() + i++
-          });
-          ok++;
-        } catch (e) {
-          console.warn('사진 저장 실패', file.name, e);
-          fail++;
+      state.saving = true;
+      if (el.uploadPhotoBtn) el.uploadPhotoBtn.disabled = true;
+      if (el.uploadFolderBtn) el.uploadFolderBtn.disabled = true;
+      const prog = total >= 1 ? this.showUploadProgress(total) : null;
+      try {
+        for (let n = 0; n < total; n++) {
+          const file = files[n];
+          this.updateUploadProgress(prog, n + 1, total);
+          if (!isImageFile(file)) { fail++; continue; }
+          try {
+            const prepared = await this.prepareImage(file);
+            await CY.store.put('photos', {
+              id: U.uid('ph'),
+              name: file.name,
+              date: meta.date,
+              tags: meta.tags.slice(),
+              themes: meta.themes.slice(),
+              memo: meta.memo + '',
+              w: prepared.w, h: prepared.h,
+              blob: prepared.blob,
+              thumb: prepared.thumb,
+              created: Date.now() + i++
+            });
+            ok++;
+          } catch (e) {
+            console.warn('사진 저장 실패', file.name, e);
+            fail++;
+          }
+          // 진행률 표시가 멈추지 않도록 매 장마다 이벤트 루프에 양보
+          await new Promise(resolve => setTimeout(resolve, 0));
         }
+      } finally {
+        this.finishUploadProgress(prog);
+        state.saving = false;
+        if (el.uploadPhotoBtn) el.uploadPhotoBtn.disabled = false;
+        if (el.uploadFolderBtn) el.uploadFolderBtn.disabled = false;
       }
       state.uploads = await CY.store.all('photos');
       this.rebuild(); this.render();
+      if (CY.app && CY.app.renderFamily) { try { CY.app.renderFamily(); } catch (e) { /* noop */ } }
       U.toast(ok + '장을 사진첩에 담았어요' + (fail ? ' · ' + fail + '장 실패' : ''), fail ? 'bad' : 'good');
+    },
+
+    /* ───────── 드래그 앤 드롭 (파일 · 폴더 모두 지원) ───────── */
+    /* drop 이벤트 직후 dataTransfer가 비워지므로, items/files는 첫 await 전에 동기적으로 붙잡습니다. */
+    async collectDroppedData(dataTransfer) {
+      const entries = [];
+      const plain = [];
+      const items = dataTransfer && dataTransfer.items ? Array.from(dataTransfer.items) : [];
+      for (const it of items) {
+        if (it.kind && it.kind !== 'file') continue;
+        let entry = null;
+        try { entry = typeof it.webkitGetAsEntry === 'function' ? it.webkitGetAsEntry() : null; } catch (err) { entry = null; }
+        if (entry) { entries.push(entry); continue; }
+        let f = null;
+        try { f = typeof it.getAsFile === 'function' ? it.getAsFile() : null; } catch (err) { f = null; }
+        if (!f && it.file) f = it.file; // 테스트용 가짜 항목
+        if (f) plain.push(f);
+      }
+      if (!entries.length && !plain.length && dataTransfer && dataTransfer.files) {
+        Array.from(dataTransfer.files).forEach(f => plain.push(f));
+      }
+      let files = [];
+      if (entries.length) {
+        for (const en of entries) await walkEntry(en, files, 0);
+      }
+      plain.forEach(f => { if (isImageFile(f)) files.push(f); });
+      return sortByPath(files);
+    },
+
+    bindDrop() {
+      const ov = el.photoDropOverlay;
+      if (!ov) return;
+      let depth = 0;
+
+      const canDrop = () => {
+        if (CY.lock && !CY.lock.isUnlocked()) return false;
+        if (CY.app && CY.app.currentTab && CY.app.currentTab !== 'photo') return false;
+        const modal = document.getElementById('modal');
+        const lb = document.getElementById('lightbox');
+        const fr = document.getElementById('frameMode');
+        if ((modal && !modal.hidden) || (lb && !lb.hidden) || (fr && !fr.hidden)) return false;
+        return true;
+      };
+      const hide = () => {
+        depth = 0;
+        if (!ov.hidden) ov.hidden = true;
+        document.documentElement.classList.remove('is-photo-dragging');
+      };
+
+      document.addEventListener('dragenter', (e) => {
+        if (!hasDraggedFiles(e) || !canDrop()) return;
+        e.preventDefault();
+        depth++;
+        ov.hidden = false;
+        document.documentElement.classList.add('is-photo-dragging');
+      });
+      document.addEventListener('dragover', (e) => {
+        if (!hasDraggedFiles(e) || !canDrop()) return;
+        e.preventDefault();
+        try { e.dataTransfer.dropEffect = 'copy'; } catch (err) { /* noop */ }
+        if (ov.hidden) ov.hidden = false;
+      });
+      document.addEventListener('dragleave', (e) => {
+        if (!e.dataTransfer) return;
+        depth = Math.max(0, depth - 1);
+        if (depth === 0) hide();
+      });
+      document.addEventListener('drop', async (e) => {
+        const dt = e.dataTransfer;
+        if (!dt) return;
+        const allowed = canDrop();
+        hide();
+        if (!allowed || !hasDraggedFiles(e)) return;
+        e.preventDefault();
+        if (state.saving) { U.toast('사진을 담고 있어요. 잠시만 기다려 주세요.'); return; }
+        let hasDir = false;
+        try {
+          const its = dt.items ? Array.from(dt.items) : [];
+          for (const it of its) {
+            const en = typeof it.webkitGetAsEntry === 'function' ? it.webkitGetAsEntry() : null;
+            if (en && en.isDirectory) { hasDir = true; break; }
+          }
+        } catch (err) { /* noop */ }
+        if (hasDir || (dt.items && dt.items.length > 1)) U.toast('놓은 사진을 모으는 중…');
+        let files = [];
+        try { files = await this.collectDroppedData(dt); } catch (err) { console.warn('드롭한 사진 수집 실패', err); }
+        if (!files.length) {
+          U.toast('놓은 항목에서 사진 파일을 찾지 못했어요.', 'bad');
+          return;
+        }
+        this.openUpload(files);
+      });
+      window.addEventListener('blur', hide);
+      document.addEventListener('dragend', hide);
     },
 
     async prepareImage(file) {

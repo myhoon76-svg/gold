@@ -174,7 +174,9 @@
           <div class="panel-actions">
             <button class="btn ghost" id="slideshowBtn" type="button">🖼 전자 액자</button>
             <button class="btn primary" id="uploadPhotoBtn" type="button">＋ 사진 올리기</button>
-            <input id="photoInput" type="file" accept="image/*" multiple hidden />
+            <button class="btn ghost sm" id="uploadFolderBtn" type="button" title="폴더를 통째로 골라 안의 사진만 한꺼번에 담기">📁 폴더 올리기</button>
+            <input id="photoInput" type="file" accept="image/*,.jpg,.jpeg,.png,.webp,.gif,.heic,.heif,.bmp,.avif" multiple hidden />
+            <input id="folderInput" type="file" webkitdirectory directory multiple hidden />
           </div>
         </div>
 
@@ -209,7 +211,7 @@
           <p>조건에 맞는 사진이 없어요.</p>
           <button class="mini-btn" type="button" id="photoReset">필터 초기화</button>
         </div>
-        <p class="panel-foot">사진을 누르면 크게 보고, 메모와 태그를 고칠 수 있어요. 올린 사진은 이 브라우저(IndexedDB)에 저장됩니다.</p>
+        <p class="panel-foot">사진을 누르면 크게 보고, 메모와 태그를 고칠 수 있어요. 사진 여러 장이나 폴더를 이 화면으로 끌어다 놓아도 바로 올릴 수 있어요. 올린 사진은 이 브라우저(IndexedDB)에 저장됩니다.</p>
       </section>
 
       <!-- ══ 2. 동영상 & 편집실 ══ -->
@@ -552,6 +554,15 @@
     </header>
     <div class="modal-body" id="modalBody"></div>
     <footer class="modal-foot" id="modalFoot"></footer>
+  </div>
+</div>
+
+<!-- ───────── 사진 드래그 앤 드롭 안내 ───────── -->
+<div class="photo-drop-overlay" id="photoDropOverlay" aria-hidden="true" hidden>
+  <div class="photo-drop-card">
+    <span class="photo-drop-ico" aria-hidden="true">📥</span>
+    <p class="photo-drop-title">여기에 사진이나 폴더를 놓으면 바로 올릴 수 있어요</p>
+    <p class="photo-drop-sub">폴더를 놓으면 하위 폴더 안의 사진까지 차례대로 모아 올려요</p>
   </div>
 </div>
 
