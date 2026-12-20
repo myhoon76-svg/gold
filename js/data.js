@@ -1,4 +1,4 @@
-/* NADIA의 보물창고 — 기본 사진첩·동영상 데이터 (사진 3170장 · 동영상 49편)
+/* NADIA의 보물창고 — 기본 사진첩·동영상 데이터 (사진 3170장 · 동영상 58편)
    · 2005~2018 어린 시절 사진과 2026년 가족 사진·동영상, Drive 원본을 웹용으로 최적화해 수록
    · 테마: 여행, 싱가폴 여행, 가족사진, 가족모임, 어릴적 사진, 유치원·학교, 일상 */
 window.CY_DATA = {
@@ -3233,6 +3233,15 @@ window.CY_DATA = {
 {"id":"v46","date":"2005-10-04","title":"파자마 입은 재현이","tags":["재현"],"themes":["어릴적 사진"],"memo":"옷고름 매는 재현이 · 2005.10.04","duration":28.37,"w":640,"h":480,"size":3505285,"src":"videos/46.mp4","thumb":"videos/t/46.jpg","builtin":true},
 {"id":"v47","date":"2005-10-04","title":"물줄기 앞에서","tags":["재현"],"themes":["어릴적 사진"],"memo":"분수 물줄기 앞의 재현이 · 2005.10.04","duration":7.67,"w":640,"h":480,"size":2779944,"src":"videos/47.mp4","thumb":"videos/t/47.jpg","builtin":true},
 {"id":"v48","date":"2005-10-06","title":"아빠와 코 맞대고","tags":["재현"],"themes":["어릴적 사진"],"memo":"아빠와 마주 보며 웃던 순간 · 2005.10.06","duration":2.67,"w":640,"h":480,"size":653077,"src":"videos/48.mp4","thumb":"videos/t/48.jpg","builtin":true},
-{"id":"v49","date":"2005-10-06","title":"아빠 어깨에 올라탄 재현이","tags":["재현"],"themes":["어릴적 사진"],"memo":"아빠 어깨에 올라탄 재현이 · 2005.10.06","duration":6.9,"w":640,"h":480,"size":1050263,"src":"videos/49.mp4","thumb":"videos/t/49.jpg","builtin":true}
+{"id":"v49","date":"2005-10-06","title":"아빠 어깨에 올라탄 재현이","tags":["재현"],"themes":["어릴적 사진"],"memo":"아빠 어깨에 올라탄 재현이 · 2005.10.06","duration":6.9,"w":640,"h":480,"size":1050263,"src":"videos/49.mp4","thumb":"videos/t/49.jpg","builtin":true},
+{"id":"v50","date":"2012-01-01","title":"2012년 새해 첫날","tags":["재현","동현","주현"],"themes":["어릴적 사진"],"memo":"새해 첫날, 아이들과 함께 · 2012.01.01","duration":19.6,"w":480,"h":720,"size":3406485,"src":"videos/50.mp4","thumb":"videos/t/50.jpg","builtin":true},
+{"id":"v51","date":"2012-05-04","title":"아기 주현이","tags":["재현","동현","주현"],"themes":["어릴적 사진"],"memo":"빨간 옷 입은 아기 주현이 · 2012.05.04","duration":2.23,"w":480,"h":720,"size":319909,"src":"videos/51.mp4","thumb":"videos/t/51.jpg","builtin":true},
+{"id":"v52","date":"2012-05-06","title":"형제와 나들이","tags":["재현","동현","주현"],"themes":["어릴적 사진"],"memo":"햇살 좋은 날 형제와 외출 · 2012.05.06","duration":1.7,"w":720,"h":480,"size":290350,"src":"videos/52.mp4","thumb":"videos/t/52.jpg","builtin":true},
+{"id":"v53","date":"2012-05-13","title":"물컵 든 주현이","tags":["재현","동현","주현"],"themes":["어릴적 사진"],"memo":"물컵을 두 손으로 잡고 마시는 주현이 · 2012.05.13","duration":2.0,"w":480,"h":720,"size":247109,"src":"videos/53.mp4","thumb":"videos/t/53.jpg","builtin":true},
+{"id":"v54","date":"2017-10-05","title":"추석 연휴 나들이","tags":["재현","동현","주현"],"themes":["어릴적 사진"],"memo":"가족과 함께한 가을 나들이 · 2017.10.05","duration":5.6,"w":960,"h":1706,"size":4581488,"src":"videos/54.mp4","thumb":"videos/t/54.jpg","builtin":true},
+{"id":"v55","date":"2017-10-05","title":"박물관 앞 광장 · 태권도 시범","tags":["재현","동현","주현"],"themes":["어릴적 사진"],"memo":"야외 광장에서 본 태권도 시범 · 2017.10.05","duration":25.53,"w":960,"h":540,"size":5423613,"src":"videos/55.mp4","thumb":"videos/t/55.jpg","builtin":true},
+{"id":"v56","date":"2017-10-05","title":"박물관 나들이의 한 장면","tags":["재현","동현","주현"],"themes":["어릴적 사진"],"memo":"짧게 담은 현장 · 2017.10.05","duration":2.33,"w":960,"h":540,"size":222932,"src":"videos/56.mp4","thumb":"videos/t/56.jpg","builtin":true},
+{"id":"v57","date":"2017-10-05","title":"태권도 시범 자세","tags":["재현","동현","주현"],"themes":["어릴적 사진"],"memo":"하얀 도복 입은 시범 동작 · 2017.10.05","duration":1.17,"w":960,"h":540,"size":142743,"src":"videos/57.mp4","thumb":"videos/t/57.jpg","builtin":true},
+{"id":"v58","date":"2018-02-16","title":"설날 가족 모임","tags":["명훈","민정","재현","동현","주현"],"themes":["가족모임"],"memo":"2018년 설날, 가족과 함께 · 2018.02.16","duration":19.15,"w":960,"h":540,"size":3601122,"src":"videos/58.mp4","thumb":"videos/t/58.jpg","builtin":true}
   ]
 };
