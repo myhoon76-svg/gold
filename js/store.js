@@ -1,0 +1,379 @@
+/* =========================================================
+   store.js — 브라우저 저장소(IndexedDB) + 공용 유틸리티
+   IndexedDB를 쓸 수 없는 환경(file://, 사생활 보호 모드)에서는
+   메모리 + localStorage로 자동 전환합니다.
+   ========================================================= */
+(function () {
+  'use strict';
+
+  window.CY = window.CY || {};
+
+  /* ───────── 공용 유틸 ───────── */
+  const U = {
+    $: (sel, root) => (root || document).querySelector(sel),
+    $$: (sel, root) => Array.prototype.slice.call((root || document).querySelectorAll(sel)),
+    uid(prefix) {
+      return (prefix || 'id') + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
+    },
+    esc(s) {
+      return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    },
+    pad(n) { return String(n).padStart(2, '0'); },
+    todayISO() {
+      const d = new Date();
+      return d.getFullYear() + '-' + U.pad(d.getMonth() + 1) + '-' + U.pad(d.getDate());
+    },
+    fmtDate(iso, opts) {
+      if (!iso) return '';
+      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+      if (!m) return iso;
+      if (opts && opts.dot) return m[1] + '.' + m[2] + '.' + m[3];
+      return m[1] + '.' + m[2] + '.' + m[3];
+    },
+    fmtDateLong(iso) {
+      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || '');
+      if (!m) return '';
+      return m[1] + '년 ' + Number(m[2]) + '월 ' + Number(m[3]) + '일';
+    },
+    fmtClock(sec) {
+      if (!isFinite(sec) || sec < 0) sec = 0;
+      const m = Math.floor(sec / 60), s = Math.floor(sec % 60);
+      return m + ':' + U.pad(s);
+    },
+    fmtClockTenth(sec) {
+      if (!isFinite(sec) || sec < 0) sec = 0;
+      const m = Math.floor(sec / 60), s = (sec % 60);
+      return m + ':' + (s < 10 ? '0' : '') + s.toFixed(1);
+    },
+    fmtBytes(n) {
+      if (!n && n !== 0) return '—';
+      if (n < 1024) return n + ' B';
+      if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+      if (n < 1024 * 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + ' MB';
+      return (n / 1024 / 1024 / 1024).toFixed(2) + ' GB';
+    },
+    relDate(ts) {
+      const d = new Date(ts), now = new Date();
+      const sameDay = d.toDateString() === now.toDateString();
+      if (sameDay) return '오늘 ' + U.pad(d.getHours()) + ':' + U.pad(d.getMinutes());
+      const y = new Date(now.getTime() - 86400000);
+      if (d.toDateString() === y.toDateString()) return '어제 ' + U.pad(d.getHours()) + ':' + U.pad(d.getMinutes());
+      return d.getFullYear() + '.' + U.pad(d.getMonth() + 1) + '.' + U.pad(d.getDate()) + ' ' + U.pad(d.getHours()) + ':' + U.pad(d.getMinutes());
+    },
+    debounce(fn, wait) {
+      let t;
+      return function () {
+        const args = arguments, ctx = this;
+        clearTimeout(t);
+        t = setTimeout(() => fn.apply(ctx, args), wait || 200);
+      };
+    },
+    isBlobish(v) {
+      return (typeof Blob !== 'undefined' && v instanceof Blob);
+    },
+    blobToDataURL(blob) {
+      return new Promise((res, rej) => {
+        const r = new FileReader();
+        r.onload = () => res(r.result);
+        r.onerror = () => rej(r.error);
+        r.readAsDataURL(blob);
+      });
+    },
+    dataURLToBlob(dataUrl) {
+      const parts = String(dataUrl).split(',');
+      const mime = (/data:([^;]+)/.exec(parts[0]) || [])[1] || 'application/octet-stream';
+      const bin = atob(parts[1] || '');
+      const arr = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      return new Blob([arr], { type: mime });
+    },
+    download(blob, filename) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+    },
+    scrollLock(on) {
+      document.body.style.overflow = on ? 'hidden' : '';
+    }
+  };
+  CY.util = U;
+
+  /* ───────── 토스트 ───────── */
+  const toastStack = () => document.getElementById('toastStack');
+  U.toast = function (msg, kind) {
+    const stack = toastStack();
+    if (!stack) return;
+    const el = document.createElement('div');
+    el.className = 'toast' + (kind ? ' ' + kind : '');
+    el.textContent = msg;
+    stack.appendChild(el);
+    setTimeout(() => {
+      el.classList.add('out');
+      setTimeout(() => el.remove(), 300);
+    }, 2600);
+  };
+
+  /* ───────── 모달 ───────── */
+  const Modal = {
+    el: null, body: null, foot: null, titleEl: null, returnFocus: null,
+    init() {
+      this.el = document.getElementById('modal');
+      this.body = document.getElementById('modalBody');
+      this.foot = document.getElementById('modalFoot');
+      this.titleEl = document.getElementById('modalTitle');
+      const close = () => this.close();
+      document.getElementById('modalClose').addEventListener('click', close);
+      this.el.querySelector('.modal-backdrop').addEventListener('click', close);
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && !this.el.hidden) { e.stopPropagation(); this.close(); }
+      });
+    },
+    open(opts) {
+      this.returnFocus = document.activeElement;
+      this.titleEl.textContent = opts.title || '';
+      this.body.innerHTML = opts.body || '';
+      this.foot.innerHTML = opts.foot || '';
+      this.el.hidden = false;
+      U.scrollLock(true);
+      const focusEl = this.body.querySelector('input,select,textarea,button') || document.getElementById('modalClose');
+      setTimeout(() => focusEl && focusEl.focus(), 30);
+      return { body: this.body, foot: this.foot };
+    },
+    close() {
+      if (!this.el) return;
+      this.el.hidden = true;
+      if (document.getElementById('lightbox').hidden && document.getElementById('frameMode').hidden) U.scrollLock(false);
+      this.body.innerHTML = '';
+      this.foot.innerHTML = '';
+      if (this.returnFocus && this.returnFocus.focus) { try { this.returnFocus.focus(); } catch (e) { /* noop */ } }
+    }
+  };
+  CY.modal = Modal;
+
+  /* ───────── IndexedDB 래퍼 ───────── */
+  const DB_NAME = 'nadia-cyworld';
+  const DB_VERSION = 1;
+  const STORES = ['photos', 'videos', 'music', 'docs', 'guest', 'presets'];
+
+  const Store = {
+    mode: 'pending',       // 'idb' | 'memory'
+    db: null,
+    mem: {},
+    readyPromise: null,
+
+    init() {
+      if (this.readyPromise) return this.readyPromise;
+      STORES.forEach(s => { this.mem[s] = new Map(); });
+      this.readyPromise = new Promise((resolve) => {
+        const fallback = (why) => {
+          this.mode = 'memory';
+          this.hydrateMemory();
+          console.warn('[보물창고] IndexedDB를 쓸 수 없어 메모리 저장으로 전환합니다:', why);
+          resolve(this.mode);
+        };
+        if (!('indexedDB' in window)) return fallback('IndexedDB 미지원');
+        let req;
+        try { req = indexedDB.open(DB_NAME, DB_VERSION); }
+        catch (e) { return fallback(e.message); }
+        let done = false;
+        const timer = setTimeout(() => { if (!done) { done = true; fallback('시간 초과'); } }, 4000);
+        req.onupgradeneeded = () => {
+          const d = req.result;
+          STORES.forEach(name => {
+            if (!d.objectStoreNames.contains(name)) d.createObjectStore(name, { keyPath: 'id' });
+          });
+        };
+        req.onsuccess = () => {
+          if (done) return;
+          done = true; clearTimeout(timer);
+          this.db = req.result;
+          this.mode = 'idb';
+          this.db.onversionchange = () => { try { this.db.close(); } catch (e) { /* noop */ } };
+          resolve(this.mode);
+        };
+        req.onerror = () => { if (done) return; done = true; clearTimeout(timer); fallback(req.error && req.error.message); };
+        req.onblocked = () => { /* 다른 탭이 닫히면 계속 */ };
+      });
+      return this.readyPromise;
+    },
+
+    /* 메모리 모드에서 글자만 있는 데이터는 localStorage에 보존 */
+    hydrateMemory() {
+      STORES.forEach(name => {
+        try {
+          const raw = localStorage.getItem('cy_mem_' + name);
+          if (!raw) return;
+          JSON.parse(raw).forEach(obj => this.mem[name].set(obj.id, obj));
+        } catch (e) { /* noop */ }
+      });
+    },
+    persistMemory(name) {
+      if (this.mode !== 'memory') return;
+      const safe = [];
+      this.mem[name].forEach(obj => {
+        const clone = Object.assign({}, obj);
+        let hasBlob = false;
+        Object.keys(clone).forEach(k => {
+          if (U.isBlobish(clone[k])) { hasBlob = true; delete clone[k]; }
+        });
+        clone._blobDropped = hasBlob;
+        safe.push(clone);
+      });
+      try { localStorage.setItem('cy_mem_' + name, JSON.stringify(safe)); } catch (e) { /* 용량 초과 */ }
+    },
+
+    _tx(name, mode, fn) {
+      return new Promise((resolve, reject) => {
+        let tx;
+        try { tx = this.db.transaction(name, mode); }
+        catch (e) { return reject(e); }
+        const store = tx.objectStore(name);
+        let result;
+        try { result = fn(store); } catch (e) { return reject(e); }
+        tx.oncomplete = () => resolve(result && 'result' in result ? result.result : result);
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error || new Error('aborted'));
+      });
+    },
+
+    put(name, obj) {
+      if (!obj.id) obj.id = U.uid(name);
+      if (this.mode !== 'idb') {
+        this.mem[name].set(obj.id, obj);
+        this.persistMemory(name);
+        return Promise.resolve(obj.id);
+      }
+      return this._tx(name, 'readwrite', store => store.put(obj)).then(() => obj.id);
+    },
+    get(name, id) {
+      if (this.mode !== 'idb') return Promise.resolve(this.mem[name].get(id) || null);
+      return this._tx(name, 'readonly', store => store.get(id)).then(v => v || null);
+    },
+    all(name) {
+      if (this.mode !== 'idb') {
+        return Promise.resolve(Array.from(this.mem[name].values()));
+      }
+      return this._tx(name, 'readonly', store => store.getAll()).then(v => v || []);
+    },
+    del(name, id) {
+      if (this.mode !== 'idb') {
+        const ok = this.mem[name].delete(id);
+        this.persistMemory(name);
+        return Promise.resolve(ok);
+      }
+      return this._tx(name, 'readwrite', store => store.delete(id));
+    },
+    clear(name) {
+      if (this.mode !== 'idb') {
+        this.mem[name].clear();
+        try { localStorage.removeItem('cy_mem_' + name); } catch (e) { /* noop */ }
+        return Promise.resolve();
+      }
+      return this._tx(name, 'readwrite', store => store.clear());
+    },
+    async counts() {
+      const out = {};
+      for (const name of STORES) {
+        out[name] = (await this.all(name)).length;
+      }
+      return out;
+    }
+  };
+  CY.store = Store;
+
+  /* ───────── localStorage 기반 설정/메타 ───────── */
+  const LS_KEY = 'cy_settings_v1';
+  const LS_OVR = 'cy_overrides_v1';
+  const LS_MOOD = 'cy_moods_v1';
+  const LS_VISIT = 'cy_visit_v1';
+
+  const defaults = {
+    intro: '가족의 사진과 마음을 모아 두는 작은 서랍.',
+    mood: 'happy',
+    volume: 55,
+    autoplay: false,
+    slideInterval: 5,
+    guestMood: '😊'
+  };
+
+  function readJSON(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) : fallback;
+    } catch (e) { return fallback; }
+  }
+  function writeJSON(key, val) {
+    try { localStorage.setItem(key, JSON.stringify(val)); return true; }
+    catch (e) { console.warn('[보물창고] localStorage 저장 실패', e); return false; }
+  }
+
+  const Meta = {
+    settings: Object.assign({}, defaults, readJSON(LS_KEY, {})),
+    save() { writeJSON(LS_KEY, this.settings); },
+    get(k) { return this.settings[k]; },
+    set(k, v) { this.settings[k] = v; this.save(); },
+
+    overrides: readJSON(LS_OVR, {}),
+    saveOverride(id, patch) {
+      this.overrides[id] = Object.assign({}, this.overrides[id], patch);
+      writeJSON(LS_OVR, this.overrides);
+    },
+    clearOverride(id) {
+      delete this.overrides[id];
+      writeJSON(LS_OVR, this.overrides);
+    },
+
+    moods: readJSON(LS_MOOD, {}),
+    setMood(key, dateISO) {
+      const d = dateISO || U.todayISO();
+      this.moods[d] = key;
+      this.settings.mood = key; this.save();
+      writeJSON(LS_MOOD, this.moods);
+    },
+
+    visits: (function () {
+      const t = U.todayISO();
+      let v = readJSON(LS_VISIT, { date: t, today: 0, total: 0 });
+      if (v.date !== t) { v = { date: t, today: 0, total: v.total || 0 }; }
+      v.today += 1; v.total += 1;
+      writeJSON(LS_VISIT, v);
+      return v;
+    })(),
+
+    reset() {
+      try {
+        [LS_KEY, LS_OVR, LS_MOOD, LS_VISIT].forEach(k => localStorage.removeItem(k));
+        STORES.forEach(n => localStorage.removeItem('cy_mem_' + n));
+      } catch (e) { /* noop */ }
+    },
+    raw() {
+      return {
+        settings: this.settings,
+        overrides: this.overrides,
+        moods: this.moods,
+        visits: this.visits
+      };
+    },
+    restore(obj) {
+      if (!obj) return;
+      if (obj.settings) { this.settings = Object.assign({}, defaults, obj.settings); writeJSON(LS_KEY, this.settings); }
+      if (obj.overrides) { this.overrides = obj.overrides; writeJSON(LS_OVR, this.overrides); }
+      if (obj.moods) { this.moods = obj.moods; writeJSON(LS_MOOD, this.moods); }
+      if (obj.visits) { writeJSON(LS_VISIT, obj.visits); }
+    }
+  };
+  CY.meta = Meta;
+  CY.STORES = STORES;
+
+  /* ───────── 전역 키보드/클릭 편의 ───────── */
+  document.addEventListener('click', (e) => {
+    const el = e.target.closest('[data-close]');
+    if (!el) return;
+    const which = el.getAttribute('data-close');
+    if (which === 'modal') Modal.close();
+  });
+})();

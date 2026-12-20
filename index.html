@@ -1,0 +1,607 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#d6dde6" />
+<meta name="description" content="NADIA의 보물창고 — 싸이월드 감성의 가족 미니홈피. 사진첩, 동영상 편집실, 자료실, 방명록을 한 곳에서." />
+<title>NADIA의 보물창고 · 싸이월드 감성 미니홈피</title>
+<script>
+/* 대문 잠금: 세션 동안 한 번 열면 유지 (깜빡임 방지를 위해 CSS보다 먼저 실행) */
+(function () {
+  try {
+    document.documentElement.classList.add(sessionStorage.getItem('cy_vault_key_v1') ? 'cy-unlocked' : 'cy-locked');
+  } catch (e) { document.documentElement.classList.add('cy-locked'); }
+})();
+</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23ff6b2b'/%3E%3Ctext x='16' y='23' font-size='19' text-anchor='middle'%3E%F0%9F%8C%B0%3C/text%3E%3C/svg%3E" />
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+<div class="dot-field" aria-hidden="true"></div>
+
+<div class="page">
+  <!-- ───────── 상단 마스트헤드 ───────── -->
+  <header class="masthead">
+    <a class="brand" href="#photo" data-goto="photo" aria-label="사진첩으로">
+      <span class="brand-mark" aria-hidden="true">🌰</span>
+      <span class="brand-text">
+        <b>NADIA의 보물창고</b>
+        <em>cyworld style · family archive</em>
+      </span>
+    </a>
+    <div class="counters" aria-label="방문자 수와 잠금">
+      <button class="lock-now" id="lockNow" type="button" aria-label="미니홈피 잠그기" title="미니홈피 잠그기"><span aria-hidden="true">🔒</span><span class="lock-now-label">잠금</span></button>
+      <span class="counter"><i>TODAY</i><b id="todayCount">0000</b></span>
+      <span class="counter"><i>TOTAL</i><b id="totalCount">0000</b></span>
+    </div>
+  </header>
+
+  <div class="ticker">
+    <span class="ticker-label">NOTICE</span>
+    <div class="ticker-track">
+      <p id="tickerText">오늘도 보물을 찾는 중 · 사진 <b id="tickerPhotos">34</b>장 · 일촌 <b>5</b>명 · 마음을 눌러 오늘의 기분을 남겨 보세요</p>
+    </div>
+    <button class="sound-quick" id="soundQuick" type="button" aria-pressed="false" title="배경음악 켜기/끄기">
+      <span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span id="soundQuickLabel">BGM OFF</span>
+    </button>
+  </div>
+
+  <div class="homepage">
+    <!-- ───────── 좌측 프로필 사이드바 ───────── -->
+    <aside class="sidebar" aria-label="프로필과 주크박스">
+      <div class="profile-card">
+        <div class="avatar-frame">
+          <div class="avatar" id="avatar" aria-hidden="true">
+            <svg viewBox="0 0 64 64" role="img" aria-label="NADIA 픽셀 아바타">
+              <rect x="14" y="10" width="36" height="26" rx="2" fill="#3b2a20"/>
+              <rect x="18" y="14" width="28" height="20" fill="#f6c9a4"/>
+              <rect x="18" y="14" width="28" height="6" fill="#3b2a20"/>
+              <rect x="22" y="22" width="4" height="4" fill="#1d3557"/>
+              <rect x="38" y="22" width="4" height="4" fill="#1d3557"/>
+              <rect x="30" y="28" width="7" height="2" fill="#c4536b"/>
+              <rect x="10" y="34" width="44" height="22" rx="2" fill="#ff6b2b"/>
+              <rect x="24" y="34" width="16" height="8" fill="#fdfbf7"/>
+              <rect x="28" y="38" width="8" height="2" fill="#1d3557"/>
+              <rect x="14" y="44" width="4" height="10" fill="#1d3557"/>
+              <rect x="46" y="44" width="4" height="10" fill="#1d3557"/>
+            </svg>
+          </div>
+          <span class="avatar-badge" title="일촌 5명">5</span>
+        </div>
+        <h1 class="nickname">NADIA<span>.</span></h1>
+        <p class="nickname-sub">의 보물창고</p>
+
+        <div class="intro-wrap">
+          <p class="intro" id="introText">가족의 사진과 마음을 모아 두는 작은 서랍.</p>
+          <button class="intro-edit" id="introEdit" type="button">✎ 한 줄 소개 고치기</button>
+          <form class="intro-form" id="introForm" hidden>
+            <label class="sr-only" for="introInput">한 줄 소개</label>
+            <input id="introInput" type="text" maxlength="70" placeholder="한 줄 소개를 적어 주세요" />
+            <div class="intro-form-actions">
+              <button class="mini-btn primary" type="submit">저장</button>
+              <button class="mini-btn" type="button" id="introCancel">취소</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="mood-box">
+          <div class="mood-head"><span>TODAY IS...</span><b id="moodToday">12.15</b></div>
+          <p class="mood-current" id="moodCurrent"><span class="mood-emoji">😊</span><span>행복한 하루</span></p>
+          <div class="mood-list" id="moodList" role="group" aria-label="오늘의 기분 선택"></div>
+        </div>
+
+        <div class="side-stats">
+          <span>TODAY <b id="sbToday">0</b></span>
+          <span>TOTAL <b id="sbTotal">0</b></span>
+          <span>일촌 <b>5</b></span>
+        </div>
+      </div>
+
+      <section class="side-block" aria-labelledby="familyTitle">
+        <h2 class="side-title" id="familyTitle">일촌 <em>FAMILY</em></h2>
+        <ul class="family-list" id="familyList"></ul>
+      </section>
+
+      <section class="side-block jukebox" aria-labelledby="bgmTitle">
+        <h2 class="side-title" id="bgmTitle">BGM <em>JUKEBOX</em></h2>
+        <div class="deck">
+          <div class="disc" id="disc" aria-hidden="true">
+            <svg viewBox="0 0 100 100">
+              <circle cx="50" cy="50" r="48" fill="#1d3557"/>
+              <circle cx="50" cy="50" r="42" fill="none" stroke="#334a6b" stroke-width="1"/>
+              <circle cx="50" cy="50" r="34" fill="none" stroke="#334a6b" stroke-width="1"/>
+              <circle cx="50" cy="50" r="26" fill="none" stroke="#334a6b" stroke-width="1"/>
+              <circle cx="50" cy="50" r="16" fill="#ff6b2b"/>
+              <circle cx="50" cy="50" r="3" fill="#fdfbf7"/>
+            </svg>
+          </div>
+          <div class="deck-info">
+            <p class="track-title" id="trackTitle">도토리 추억</p>
+            <p class="track-sub" id="trackSub">내장 오르골 · 1번 트랙</p>
+            <div class="progress" id="progress" role="progressbar" aria-label="재생 위치" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+              <span class="progress-bar" id="progressBar"></span>
+            </div>
+            <div class="time-row"><span id="timeNow">0:00</span><span id="timeAll">0:24</span></div>
+          </div>
+        </div>
+        <div class="player-controls">
+          <button class="pc-btn" id="prevBtn" type="button" aria-label="이전 곡">◀◀</button>
+          <button class="pc-btn play" id="playBtn" type="button" aria-label="재생" aria-pressed="false">▶</button>
+          <button class="pc-btn" id="nextBtn" type="button" aria-label="다음 곡">▶▶</button>
+          <div class="volume">
+            <span aria-hidden="true">🔈</span>
+            <label class="sr-only" for="volume">음량</label>
+            <input id="volume" type="range" min="0" max="100" value="55" />
+          </div>
+        </div>
+        <div class="playlist-head">
+          <span>PLAYLIST <b id="playlistCount">3</b></span>
+          <button class="mini-btn" id="addMusicBtn" type="button">＋ 내 음악</button>
+          <input id="musicInput" type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg,.flac" multiple hidden />
+        </div>
+        <ul class="playlist" id="playlist" aria-label="재생 목록"></ul>
+        <p class="jukebox-note">내장 3곡은 Web Audio로 연주되고, 내 음악은 이 브라우저에만 저장됩니다.</p>
+      </section>
+
+      <div class="pixel-room" aria-hidden="true">
+        <div class="room-sky"></div>
+        <div class="room-shelf"><i></i><i></i><i></i><i></i></div>
+        <div class="room-desk"></div>
+        <div class="room-plant"></div>
+        <div class="room-label">NADIA's little room</div>
+      </div>
+    </aside>
+
+    <!-- ───────── 우측 메인 ───────── -->
+    <main class="content">
+      <nav class="tabs" role="tablist" aria-label="미니홈피 메뉴">
+        <button class="tab is-active" role="tab" aria-selected="true" aria-controls="panel-photo" id="tab-photo" data-tab="photo"><span class="tab-ico">📷</span><span class="tab-label">사진첩</span><span class="tab-dot"></span></button>
+        <button class="tab" role="tab" aria-selected="false" aria-controls="panel-video" id="tab-video" data-tab="video"><span class="tab-ico">🎬</span><span class="tab-label">동영상</span></button>
+        <button class="tab" role="tab" aria-selected="false" aria-controls="panel-library" id="tab-library" data-tab="library"><span class="tab-ico">📚</span><span class="tab-label">자료실</span></button>
+        <button class="tab" role="tab" aria-selected="false" aria-controls="panel-guest" id="tab-guest" data-tab="guest"><span class="tab-ico">📝</span><span class="tab-label">방명록</span></button>
+        <button class="tab" role="tab" aria-selected="false" aria-controls="panel-settings" id="tab-settings" data-tab="settings"><span class="tab-ico">💾</span><span class="tab-label">설정</span></button>
+      </nav>
+
+      <!-- ══ 1. 사진첩 ══ -->
+      <section class="panel is-active" id="panel-photo" role="tabpanel" aria-labelledby="tab-photo">
+        <div class="panel-head">
+          <div class="panel-title">
+            <h2>사진첩 <em>PHOTO ALBUM</em></h2>
+            <p>2011년부터 오늘까지, 우리 가족의 장면들.</p>
+          </div>
+          <div class="panel-actions">
+            <button class="btn ghost" id="slideshowBtn" type="button">🖼 전자 액자</button>
+            <button class="btn primary" id="uploadPhotoBtn" type="button">＋ 사진 올리기</button>
+            <input id="photoInput" type="file" accept="image/*" multiple hidden />
+          </div>
+        </div>
+
+        <div class="filterbar">
+          <div class="filter-row">
+            <span class="filter-label">가족</span>
+            <div class="chips" id="familyChips" role="group" aria-label="가족별 필터"></div>
+          </div>
+          <div class="filter-row">
+            <span class="filter-label">종류</span>
+            <div class="chips" id="themeChips" role="group" aria-label="종류별 필터"></div>
+          </div>
+          <div class="filter-row tools">
+            <span class="filter-label">보기</span>
+            <label class="sr-only" for="yearSelect">연도</label>
+            <select id="yearSelect"></select>
+            <label class="sr-only" for="sortSelect">정렬</label>
+            <select id="sortSelect">
+              <option value="new">최신순</option>
+              <option value="old">오래된순</option>
+              <option value="year">연도별 묶음</option>
+            </select>
+            <label class="sr-only" for="photoSearch">사진 검색</label>
+            <input id="photoSearch" type="search" placeholder="메모·태그 검색" autocomplete="off" />
+            <span class="result-count" id="photoCount">34장</span>
+          </div>
+        </div>
+
+        <div class="photo-grid" id="photoGrid"></div>
+        <div class="empty-state" id="photoEmpty" hidden>
+          <span aria-hidden="true">🔍</span>
+          <p>조건에 맞는 사진이 없어요.</p>
+          <button class="mini-btn" type="button" id="photoReset">필터 초기화</button>
+        </div>
+        <p class="panel-foot">사진을 누르면 크게 보고, 메모와 태그를 고칠 수 있어요. 올린 사진은 이 브라우저(IndexedDB)에 저장됩니다.</p>
+      </section>
+
+      <!-- ══ 2. 동영상 & 편집실 ══ -->
+      <section class="panel" id="panel-video" role="tabpanel" aria-labelledby="tab-video" hidden>
+        <div class="panel-head">
+          <div class="panel-title">
+            <h2>동영상 <em>VIDEO &amp; EDIT ROOM</em></h2>
+            <p>올리고, 자르고, 물들이고, 자막까지 — 브라우저 안에서 편집해 WebM으로 저장.</p>
+          </div>
+          <div class="panel-actions">
+            <button class="btn primary" id="uploadVideoBtn" type="button">＋ 영상 올리기</button>
+            <input id="videoInput" type="file" accept="video/mp4,video/webm,video/quicktime,video/*" hidden />
+          </div>
+        </div>
+
+        <div class="video-layout">
+          <div class="vault-card">
+            <div class="vault-head"><h3>영상 보관함</h3><span id="videoCount">0</span></div>
+            <ul class="video-list" id="videoList"></ul>
+            <div class="dropzone" id="videoDrop">
+              <span aria-hidden="true">🎞️</span>
+              <p><b>MP4 · WebM · MOV</b> 파일을 여기로 끌어다 놓아도 됩니다</p>
+            </div>
+          </div>
+
+          <div class="editor-card" id="editorCard">
+            <div class="stage">
+              <canvas id="editorCanvas" width="960" height="540" aria-label="영상 미리보기"></canvas>
+              <div class="stage-empty" id="stageEmpty">
+                <span aria-hidden="true">🎬</span>
+                <p>보관함에서 영상을 고르면<br />편집실이 열립니다.</p>
+              </div>
+              <span class="stage-badge" id="stageBadge">PREVIEW</span>
+              <div class="stage-sub" id="stageSubtitleTop"></div>
+              <div class="stage-sub bottom" id="stageSubtitleBottom"></div>
+            </div>
+
+            <div class="editor-controls">
+              <div class="ctrl">
+                <div class="ctrl-head"><span>✂ 구간 자르기</span><b id="trimLabel">0:00 – 0:00</b></div>
+                <div class="trim-row">
+                  <label class="sr-only" for="trimStart">시작</label>
+                  <input id="trimStart" type="range" min="0" max="100" step="0.1" value="0" />
+                  <label class="sr-only" for="trimEnd">끝</label>
+                  <input id="trimEnd" type="range" min="0" max="100" step="0.1" value="100" />
+                </div>
+                <div class="trim-times"><span id="trimStartLabel">0:00.0</span><span id="trimEndLabel">0:00.0</span></div>
+              </div>
+
+              <div class="ctrl">
+                <div class="ctrl-head"><span>🎨 화면 필터</span><b id="filterLabel">원본</b></div>
+                <div class="chip-row" id="filterChips" role="group" aria-label="화면 필터">
+                  <button class="chip is-on" data-filter="original" type="button">원본</button>
+                  <button class="chip" data-filter="cy" type="button">싸이월드 레트로</button>
+                  <button class="chip" data-filter="sepia" type="button">세피아</button>
+                  <button class="chip" data-filter="mono" type="button">흑백</button>
+                  <button class="chip" data-filter="vivid" type="button">생생하게</button>
+                </div>
+                <div class="slider-row">
+                  <label for="brightness">밝기</label>
+                  <input id="brightness" type="range" min="60" max="150" value="100" />
+                  <output id="brightnessOut">100%</output>
+                </div>
+                <div class="slider-row">
+                  <label for="contrast">대비</label>
+                  <input id="contrast" type="range" min="60" max="160" value="100" />
+                  <output id="contrastOut">100%</output>
+                </div>
+              </div>
+
+              <div class="ctrl">
+                <div class="ctrl-head"><span>⏱ 재생 속도</span><b id="speedLabel">1.0x</b></div>
+                <input id="speed" type="range" min="0.5" max="2" step="0.1" value="1" />
+              </div>
+
+              <div class="ctrl">
+                <div class="ctrl-head"><span>💬 자막</span><b>위 / 아래</b></div>
+                <input id="subTop" type="text" maxlength="60" placeholder="위쪽 자막 (예: 2026 추석, 펜션 마당)" />
+                <input id="subBottom" type="text" maxlength="60" placeholder="아래쪽 자막 (예: 우리 가족의 한 컷)" />
+              </div>
+
+              <div class="ctrl export">
+                <div class="ctrl-head"><span>📤 내보내기</span><b id="mimeLabel">WebM</b></div>
+                <div class="export-row">
+                  <button class="btn primary" id="renderBtn" type="button" disabled>🎥 편집 영상 렌더링</button>
+                  <button class="btn ghost" id="presetBtn" type="button" disabled>💾 프리셋 저장</button>
+                </div>
+                <div class="render-progress" id="renderProgress" hidden>
+                  <div class="render-bar"><span id="renderBar"></span></div>
+                  <span id="renderStatus">렌더링 준비 중…</span>
+                </div>
+                <div class="render-result" id="renderResult" hidden>
+                  <video id="renderPreview" controls playsinline></video>
+                  <div class="render-result-actions">
+                    <a class="btn primary" id="downloadRender" download="nadia-edit.webm">⬇ WebM 내려받기</a>
+                    <button class="btn ghost" id="saveRender" type="button">보관함에 저장</button>
+                  </div>
+                </div>
+                <div class="transport">
+                  <button class="mini-btn" id="playPreview" type="button">▶ 구간 재생</button>
+                  <button class="mini-btn" id="stopPreview" type="button">■ 정지</button>
+                  <label class="mute-toggle"><input type="checkbox" id="mutePreview" /> 미리보기 음소거</label>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="preset-strip">
+          <h3>저장한 편집 프리셋 <span id="presetCount">0</span></h3>
+          <div class="preset-list" id="presetList"></div>
+          <p class="panel-foot">렌더링은 재생 속도·필터·자막을 그대로 구워 WebM 파일을 만듭니다. 길이가 긴 영상은 그만큼 시간이 걸려요.</p>
+        </div>
+      </section>
+
+      <!-- ══ 3. 도서 · 자료실 ══ -->
+      <section class="panel" id="panel-library" role="tabpanel" aria-labelledby="tab-library" hidden>
+        <div class="panel-head">
+          <div class="panel-title">
+            <h2>도서 · 자료실 <em>LIBRARY</em></h2>
+            <p>책, 가족 기록, 문서와 링크를 한 서랍에. PDF와 텍스트는 여기서 바로 펼쳐 봅니다.</p>
+          </div>
+          <div class="panel-actions">
+            <button class="btn ghost" id="addLinkBtn" type="button">🔗 링크</button>
+            <button class="btn ghost" id="addMemoBtn" type="button">✏️ 메모</button>
+            <button class="btn primary" id="uploadDocBtn" type="button">＋ 자료 올리기</button>
+            <input id="docInput" type="file" accept=".pdf,.txt,.md,.markdown,application/pdf,text/plain,text/markdown" multiple hidden />
+          </div>
+        </div>
+
+        <div class="library-toolbar">
+          <div class="chips" id="docChips" role="group" aria-label="자료 분류"></div>
+          <label class="sr-only" for="docSearch">자료 검색</label>
+          <input id="docSearch" type="search" placeholder="제목·설명 검색" autocomplete="off" />
+          <span class="result-count" id="docCount">0개</span>
+        </div>
+
+        <div class="doc-grid" id="docGrid"></div>
+        <div class="empty-state" id="docEmpty" hidden>
+          <span aria-hidden="true">📚</span>
+          <p>아직 자료가 없어요.<br />PDF·텍스트·메모·링크를 더해 보세요.</p>
+        </div>
+      </section>
+
+      <!-- ══ 4. 추억 방명록 ══ -->
+      <section class="panel" id="panel-guest" role="tabpanel" aria-labelledby="tab-guest" hidden>
+        <div class="panel-head">
+          <div class="panel-title">
+            <h2>추억 방명록 <em>GUEST BOOK</em></h2>
+            <p>짧아도 좋아요. 오늘의 마음을 한 줄 남겨 주세요.</p>
+          </div>
+          <span class="result-count" id="guestCount">0개의 글</span>
+        </div>
+
+        <form class="guest-form" id="guestForm">
+          <div class="guest-form-row">
+            <label class="sr-only" for="guestNameSelect">이름</label>
+            <select id="guestNameSelect"></select>
+            <input id="guestNameInput" type="text" maxlength="12" placeholder="이름 직접 입력" hidden />
+            <div class="mood-picker" id="guestMoodPicker" role="group" aria-label="기분"></div>
+          </div>
+          <label class="sr-only" for="guestText">방명록 내용</label>
+          <textarea id="guestText" rows="3" maxlength="300" placeholder="따뜻한 한마디를 남겨 주세요. (300자까지)"></textarea>
+          <div class="guest-form-foot">
+            <span class="counter-text" id="guestChars">0 / 300</span>
+            <button class="btn primary" type="submit">✎ 방명록 남기기</button>
+          </div>
+        </form>
+
+        <ul class="guest-list" id="guestList"></ul>
+        <div class="empty-state" id="guestEmpty" hidden>
+          <span aria-hidden="true">📝</span>
+          <p>첫 번째 방명록의 주인이 되어 주세요.</p>
+        </div>
+      </section>
+
+      <!-- ══ 5. 백업 · 설정 ══ -->
+      <section class="panel" id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
+        <div class="panel-head">
+          <div class="panel-title">
+            <h2>백업 · 설정 <em>BACKUP &amp; SETUP</em></h2>
+            <p>이 브라우저에 쌓인 보물을 파일로 꺼내 두고, 다른 기기·호스팅으로 옮겨 보세요.</p>
+          </div>
+        </div>
+
+        <div class="settings-grid">
+          <section class="setting-card">
+            <h3>📦 저장 현황</h3>
+            <ul class="storage-list" id="storageList"></ul>
+            <div class="storage-meter"><span id="storageMeter"></span></div>
+            <p class="setting-note" id="storageNote">브라우저 저장소 사용량을 확인하는 중…</p>
+          </section>
+
+          <section class="setting-card">
+            <h3>⬇ 백업 내보내기</h3>
+            <p class="setting-note">한 줄 소개·기분, 올린 사진, 영상, 음악, 자료, 방명록, 편집 프리셋을 JSON 하나로 묶습니다.</p>
+            <label class="check"><input type="checkbox" id="exportMedia" checked /> 사진·영상·음악·문서 파일까지 포함 (용량이 커집니다)</label>
+            <button class="btn primary" id="exportBtn" type="button">백업 파일 만들기</button>
+            <p class="setting-note" id="exportStatus"></p>
+          </section>
+
+          <section class="setting-card">
+            <h3>⬆ 백업 불러오기</h3>
+            <p class="setting-note">이전에 내려받은 JSON 백업을 그대로 복원합니다. 같은 항목은 덮어씁니다.</p>
+            <label class="file-btn">백업 파일 고르기<input id="importInput" type="file" accept="application/json,.json" hidden /></label>
+            <p class="setting-note" id="importStatus"></p>
+          </section>
+
+          <section class="setting-card">
+            <h3>🔐 대문 잠금</h3>
+            <p class="setting-note">이 보물창고의 사진은 모두 입장 코드로 암호화되어 저장되어 있어요. 코드를 넣어야 사진이 열리고, 헤더의 <b>🔒 잠금</b>을 누르면 다시 잠깁니다.</p>
+            <p class="setting-note">입장 코드는 사진 암호화 키와 이어져 있어 이 화면에서 바꿀 수 없습니다. 코드를 바꾸려면 사진 전체를 새 코드로 다시 암호화해 배포해야 해요.</p>
+          </section>
+
+          <section class="setting-card">
+            <h3>⚙️ 보기 설정</h3>
+            <label class="check"><input type="checkbox" id="optAutoplay" /> 탭을 열 때 BGM 자동 재생 시도</label>
+            <div class="slider-row settings-row">
+              <label for="optSlide">전자 액자 간격</label>
+              <input id="optSlide" type="range" min="2" max="12" step="1" value="5" />
+              <output id="optSlideOut">5초</output>
+            </div>
+            <button class="btn ghost danger" id="resetBtn" type="button">🗑 이 브라우저의 추가 데이터 비우기</button>
+          </section>
+        </div>
+
+        <section class="hosting-card">
+          <h3>🌐 정적 호스팅에 올리기</h3>
+          <ol class="hosting-steps">
+            <li><b>폴더 그대로 올리기</b> — 이 폴더(`nadia-cyworld-web/`)를 GitHub Pages, Netlify Drop, Vercel 같은 정적 호스팅에 업로드하면 됩니다. 서버 언어나 DB가 필요 없습니다.</li>
+            <li><b>GitHub Pages</b> — 새 저장소에 폴더 내용을 push → Settings → Pages → Branch를 <code>main</code> / <code>/root</code>로 저장. 몇 분 뒤 <code>https://아이디.github.io/저장소/</code>에서 열립니다.</li>
+            <li><b>Netlify Drop</b> — <code>app.netlify.com/drop</code>에 폴더를 끌어다 놓으면 즉시 주소가 생깁니다.</li>
+            <li><b>내 컴퓨터에서</b> — 폴더에서 <code>python3 -m http.server 8000</code> 실행 후 <code>http://localhost:8000</code>. (파일을 더블클릭해 <code>file://</code>로 열면 브라우저 저장소가 막혀 올리기 기능이 제한될 수 있어요.)</li>
+          </ol>
+          <p class="setting-note">⚠️ 추가한 사진·영상·음악은 서버가 아니라 <b>보는 사람의 브라우저</b>에 저장됩니다. 다른 기기에서도 보이게 하려면 백업 JSON을 옮기거나, 파일을 폴더에 직접 넣고 <code>js/data.js</code>에 등록하세요.</p>
+          <p class="setting-note">🔐 대문 잠금은 화면을 가리는 가벼운 보호입니다(정적 HTML이라 소스에는 사진 경로가 남습니다). 코드를 잊으면 브라우저 사이트 데이터를 지워 초기화할 수 있지만, 올린 사진·영상도 함께 지워집니다.</p>
+        </section>
+
+        <section class="about-card">
+          <div>
+            <h3>NADIA의 보물창고 <span>v1.0</span></h3>
+            <p>순수 HTML · CSS · JavaScript. 외부 CDN 없이 오프라인에서도 동작합니다.<br />사진 34장 · 싸이월드 감성 미니홈피 리뉴얼 에디션</p>
+          </div>
+          <div class="about-badge" aria-hidden="true">🌰</div>
+        </section>
+      </section>
+    </main>
+  </div>
+
+  <footer class="site-foot">
+    <p><b>NADIA의 보물창고</b> · 가족의 장면을 모으는 작은 서랍</p>
+    <p class="tiny">© 2011–2026 · made with dot grid, orange, and love</p>
+  </footer>
+</div>
+
+<!-- ───────── 라이트박스 ───────── -->
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="사진 크게 보기" hidden>
+  <div class="lb-backdrop" data-close="lightbox"></div>
+  <div class="lb-shell">
+    <button class="lb-close" id="lbClose" type="button" aria-label="닫기">✕</button>
+    <div class="lb-stage">
+      <button class="lb-nav prev" id="lbPrev" type="button" aria-label="이전 사진">‹</button>
+      <figure class="lb-figure">
+        <img id="lbImage" alt="" />
+        <figcaption id="lbCaption"></figcaption>
+      </figure>
+      <button class="lb-nav next" id="lbNext" type="button" aria-label="다음 사진">›</button>
+    </div>
+    <div class="lb-panel">
+      <div class="lb-meta">
+        <div class="lb-date" id="lbDate"></div>
+        <h3 id="lbMemo">메모</h3>
+        <div class="lb-tags" id="lbTags"></div>
+        <button class="btn ghost lb-frame-btn" id="lbFrame" type="button">🖼 이 사진으로 전자 액자</button>
+        <div class="lb-actions">
+          <button class="btn ghost" id="lbDownload" type="button">⬇ 원본 내려받기</button>
+          <button class="btn ghost danger" id="lbDelete" type="button" hidden>삭제</button>
+        </div>
+      </div>
+      <details class="lb-edit" id="lbEdit">
+        <summary>✎ 메모 · 태그 고치기</summary>
+        <form id="lbForm">
+          <label>날짜<input id="lbDateInput" type="date" /></label>
+          <label>메모<input id="lbMemoInput" type="text" maxlength="80" placeholder="이 장면을 한 줄로" /></label>
+          <fieldset>
+            <legend>가족</legend>
+            <div class="check-row" id="lbFamilyChecks"></div>
+          </fieldset>
+          <label>종류
+            <select id="lbThemeSelect"><option value="">선택 없음</option></select>
+          </label>
+          <div class="lb-form-actions">
+            <button class="btn primary" type="submit">저장</button>
+          </div>
+        </form>
+      </details>
+    </div>
+  </div>
+</div>
+
+<!-- ───────── 전자 액자 슬라이드쇼 ───────── -->
+<div class="frame-mode" id="frameMode" role="dialog" aria-modal="true" aria-label="전자 액자 슬라이드쇼" hidden>
+  <div class="frame-bg"></div>
+  <div class="frame-inner">
+    <div class="frame-photo" id="framePhoto">
+      <img id="frameImage" alt="" />
+      <div class="frame-caption">
+        <span class="frame-date" id="frameDate"></span>
+        <p id="frameMemo"></p>
+        <span class="frame-tag" id="frameTag"></span>
+      </div>
+    </div>
+    <div class="frame-top">
+      <span class="frame-brand">🌰 NADIA의 보물창고 · 전자 액자</span>
+      <span class="frame-clock" id="frameClock">--:--</span>
+    </div>
+    <div class="frame-controls">
+      <button class="f-btn" id="framePrev" type="button" aria-label="이전">‹</button>
+      <button class="f-btn play" id="frameToggle" type="button" aria-label="일시정지" aria-pressed="false">❚❚</button>
+      <button class="f-btn" id="frameNext" type="button" aria-label="다음">›</button>
+      <span class="frame-sep"></span>
+      <span class="frame-int-label">간격</span>
+      <button class="f-int" data-sec="3" type="button">3초</button>
+      <button class="f-int is-on" data-sec="5" type="button">5초</button>
+      <button class="f-int" data-sec="8" type="button">8초</button>
+      <span class="frame-sep"></span>
+      <span class="frame-index" id="frameIndex">1 / 34</span>
+      <button class="f-btn close" id="frameClose" type="button" aria-label="닫기">✕</button>
+    </div>
+  </div>
+</div>
+
+<!-- ───────── 공용 모달 ───────── -->
+<div class="modal" id="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle" hidden>
+  <div class="modal-backdrop" data-close="modal"></div>
+  <div class="modal-shell">
+    <header class="modal-head">
+      <h2 id="modalTitle">제목</h2>
+      <button class="modal-close" id="modalClose" type="button" aria-label="닫기">✕</button>
+    </header>
+    <div class="modal-body" id="modalBody"></div>
+    <footer class="modal-foot" id="modalFoot"></footer>
+  </div>
+</div>
+
+<div class="toast-stack" id="toastStack" aria-live="polite" aria-atomic="false"></div>
+
+<!-- ───────── 싸이월드 대문 · 잠금 화면 ───────── -->
+<div class="lock-screen" id="lockScreen" role="dialog" aria-modal="true" aria-labelledby="lockTitle" hidden>
+  <div class="lock-bg" aria-hidden="true"></div>
+  <div class="lock-shell">
+    <div class="lock-door-side" aria-hidden="true">
+      <div class="lock-moon"></div>
+      <div class="lock-door">
+        <span class="lock-plate">NADIA</span>
+        <span class="lock-keyhole"></span>
+        <span class="lock-knob"></span>
+      </div>
+      <div class="lock-mat">WELCOME</div>
+    </div>
+    <div class="lock-card">
+      <p class="lock-eyebrow">FAMILY ONLY · 가족 전용</p>
+      <h2 id="lockTitle">NADIA의 보물창고</h2>
+      <p class="lock-sub">가족만 들어오는 작은 대문</p>
+      <form id="lockForm" novalidate>
+        <label class="lock-label" for="lockInput">입장 코드</label>
+        <div class="lock-field">
+          <input id="lockInput" type="password" autocomplete="current-password" inputmode="text" placeholder="입장 코드를 입력하세요" aria-describedby="lockError lockHint" />
+          <button type="button" class="lock-show" id="lockShow" aria-label="코드 보기" aria-pressed="false">👁</button>
+        </div>
+        <p class="lock-error" id="lockError" role="alert"></p>
+        <button class="btn primary lock-enter" type="submit">문 열기 <span aria-hidden="true">→</span></button>
+      </form>
+      <p class="lock-hint" id="lockHint">가족에게 안내받은 입장 코드를 입력해 주세요.</p>
+      <div class="lock-foot">
+        <span>일촌 <b>5</b>명</span><span>사진 <b>34</b>장</span><span>2011–2026</span>
+      </div>
+    </div>
+  </div>
+  <p class="lock-note">사진은 입장 코드로 암호화되어 있어, 코드를 알아야 열립니다 · 중요한 파일은 설정에서 백업해 두세요</p>
+</div>
+
+<script src="js/data.js"></script>
+<script src="js/store.js"></script>
+<script src="js/vault.js"></script>
+<script src="js/lock.js"></script>
+<script src="js/bgm.js"></script>
+<script src="js/photos.js"></script>
+<script src="js/video.js"></script>
+<script src="js/library.js"></script>
+<script src="js/guestbook.js"></script>
+<script src="js/settings.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

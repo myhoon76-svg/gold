@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "cipher": "AES-GCM-256",
+  "kdf": {
+    "name": "PBKDF2",
+    "hash": "SHA-256",
+    "iterations": 250000,
+    "salt": "HRrKg65fdTQZ5FD09HxTsQ=="
+  },
+  "magic": "NDG1",
+  "ivBytes": 12,
+  "check": "secure/check.enc",
+  "fileCount": 68
+}
