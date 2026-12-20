@@ -12,6 +12,9 @@
     if (CY.vault) return CY.vault.urlFor(path) || PH;
     return path;
   }
+  /* 한 번에 렌더링/복호화하는 사진 수 (2,100장 이상도 빠르게 동작하도록) */
+  const PAGE_SIZE = 60;
+  function isPlaceholder(url) { return !url || url.indexOf('data:') === 0; }
 
   /* ───────── 이미지 판별 · 드롭 수집 도우미 (파일 · 폴더 공통) ───────── */
   const PHOTO_EXT_RE = /\.(jpe?g|png|webp|gif|heic|heif|bmp|avif)$/i;
@@ -135,6 +138,7 @@
     storage: null,
     filters: { family: 'all', theme: 'all', year: 'all', sort: 'new', q: '' },
     visible: [],
+    shown: PAGE_SIZE,
     lbIndex: -1,
     frame: { timer: null, index: 0, playing: true, interval: 5, clockTimer: null }
   };
@@ -147,6 +151,7 @@
     async init() {
       ['photoGrid', 'photoCount', 'familyChips', 'themeChips', 'yearSelect', 'sortSelect', 'photoSearch',
         'photoEmpty', 'photoInput', 'uploadPhotoBtn', 'uploadFolderBtn', 'dedupeBtn', 'folderInput', 'photoDropOverlay', 'slideshowBtn', 'photoReset',
+        'photoMore', 'photoMoreWrap',
         'photoStorageBadge', 'photoStorageUsed', 'photoStorageQuota', 'photoStorageBar', 'photoStorageSub',
         'lightbox', 'lbImage', 'lbCaption', 'lbDate', 'lbMemo', 'lbTags', 'lbPrev', 'lbNext', 'lbClose',
         'lbForm', 'lbDateInput', 'lbMemoInput', 'lbFamilyChecks', 'lbThemeSelect', 'lbDownload', 'lbDelete', 'lbEdit', 'lbFrame',
@@ -298,6 +303,10 @@
         el.photoSearch.value = ''; el.yearSelect.value = 'all'; el.sortSelect.value = 'new';
         this.updateChips(); this.render();
       });
+      if (el.photoMore) el.photoMore.addEventListener('click', () => {
+        state.shown += PAGE_SIZE;
+        this.render(false);
+      });
 
       el.uploadPhotoBtn.addEventListener('click', () => el.photoInput.click());
       el.photoInput.addEventListener('change', () => {
@@ -387,7 +396,7 @@
         else if (f.theme !== 'all' && !(p.themes || []).includes(f.theme)) return false;
         if (f.year !== 'all' && (p.date || '').slice(0, 4) !== f.year) return false;
         if (q) {
-          const hay = [p.memo, (p.tags || []).join(' '), (p.themes || []).join(' '), p.date, p.name || ''].join(' ').toLowerCase();
+          const hay = [p.title, p.memo, (p.tags || []).join(' '), (p.themes || []).join(' '), p.date, p.name || ''].join(' ').toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
@@ -398,29 +407,46 @@
       return list;
     },
 
-    render() {
+    render(resetPaging) {
+      if (resetPaging !== false) state.shown = PAGE_SIZE;
       state.visible = this.filtered();
       const list = state.visible;
+      const shown = Math.min(state.shown, list.length);
       el.photoCount.textContent = list.length + '장';
       el.photoEmpty.hidden = list.length > 0;
 
       let html = '';
       let currentYear = null;
-      list.forEach(p => {
+      let countByYear = null;
+      if (state.filters.sort === 'year') {
+        countByYear = {};
+        list.forEach(x => { const y = (x.date || '').slice(0, 4); countByYear[y] = (countByYear[y] || 0) + 1; });
+      }
+      for (let i = 0; i < shown; i++) {
+        const p = list[i];
         if (state.filters.sort === 'year') {
           const y = (p.date || '').slice(0, 4);
           if (y !== currentYear) {
             currentYear = y;
-            const count = list.filter(x => (x.date || '').slice(0, 4) === y).length;
-            html += '<div class="year-divider"><b>' + U.esc(y) + '</b><span>' + count + '장</span></div>';
+            html += '<div class="year-divider"><b>' + U.esc(y) + '</b><span>' + countByYear[y] + '장</span></div>';
           }
         }
         html += this.cardHTML(p);
-      });
+      }
       el.photoGrid.innerHTML = html;
       el.photoGrid.querySelectorAll('.photo-card').forEach(btn => {
         btn.addEventListener('click', () => this.openLightbox(btn.dataset.id));
       });
+      this.hydrateThumbs(el.photoGrid.querySelectorAll('img[data-thumb-path]'));
+
+      if (el.photoMoreWrap && el.photoMore) {
+        const remain = list.length - shown;
+        el.photoMoreWrap.hidden = remain <= 0;
+        if (remain > 0) {
+          el.photoMore.textContent = '더 보기 (남은 ' + remain + '장)';
+          el.photoMore.setAttribute('data-remain', String(remain));
+        }
+      }
 
       // 연도 셀렉트는 업로드로 늘어날 수 있음
       const years = Array.from(new Set(state.items.map(p => (p.date || '').slice(0, 4)).filter(Boolean))).sort().reverse();
@@ -430,14 +456,34 @@
       el.yearSelect.value = years.includes(prev) ? prev : 'all';
     },
 
+    /* 썸네일 지연 복호화: 화면에 그려진 카드의 썸네일만 차례로 풀어서 채웁니다 */
+    hydrateThumbs(imgs) {
+      if (!CY.vault || !imgs || !imgs.length) return;
+      Array.prototype.forEach.call(imgs, img => {
+        const path = img.getAttribute('data-thumb-path');
+        if (!path) return;
+        const cached = CY.vault.urlFor(path);
+        if (cached) { img.src = cached; img.removeAttribute('data-thumb-path'); img.classList.remove('is-pending'); return; }
+        CY.vault.load(path).then(url => {
+          img.src = url;
+          img.classList.remove('is-pending');
+          img.removeAttribute('data-thumb-path');
+        }).catch(() => { img.classList.add('is-error'); });
+      });
+    },
+
     cardHTML(p) {
       const tags = (p.tags || []).slice(0, 3).map(t => '<span class="ph-badge">' + U.esc(t) + '</span>').join('');
       const themes = (p.themes || []).slice(0, 2).map(t => '<span class="ph-badge theme">' + U.esc(t) + '</span>').join('');
       const isNew = !p.builtin ? '<span class="ph-badge new">NEW</span>' : '';
+      const pending = isPlaceholder(p.thumb);
+      const thumbAttr = pending
+        ? 'src="' + PH + '" data-thumb-path="' + U.esc(p.thumbPath || '') + '" class="is-pending"'
+        : 'src="' + U.esc(p.thumb) + '"';
       return '<button class="photo-card" type="button" data-id="' + U.esc(p.id) + '">' +
         '<span class="ph-tape" aria-hidden="true"></span>' +
-        '<span class="photo-thumb"><img src="' + U.esc(p.thumb) + '" alt="' + U.esc(p.memo || p.date) + '" loading="lazy" decoding="async" /></span>' +
-        '<span class="ph-caption"><span class="ph-memo">' + U.esc(p.memo || '메모 없는 사진') + '</span>' +
+        '<span class="photo-thumb"><img ' + thumbAttr + ' alt="' + U.esc(p.title || p.memo || p.date) + '" title="' + U.esc(p.title || p.memo || p.date) + '" loading="lazy" decoding="async" /></span>' +
+        '<span class="ph-caption"><span class="ph-memo">' + U.esc(p.memo || p.title || '메모 없는 사진') + '</span>' +
         '<span class="ph-date">' + U.esc(U.fmtDate(p.date)) + '</span></span>' +
         '<span class="ph-badges">' + isNew + tags + themes + '</span>' +
         '</button>';
@@ -824,11 +870,27 @@
       state.lbIndex = (state.lbIndex + dir + state.visible.length) % state.visible.length;
       this.paintLightbox();
     },
+    /* 원본(큰 사진)을 필요할 때 복호화해서 돌려줍니다 */
+    ensureFull(p) {
+      if (!p) return Promise.resolve('');
+      if (!isPlaceholder(p.src)) return Promise.resolve(p.src);
+      if (CY.vault && p.srcPath) {
+        return CY.vault.load(p.srcPath).then(url => { p.src = url; return url; });
+      }
+      return Promise.resolve(p.src);
+    },
     paintLightbox() {
       const p = state.visible[state.lbIndex];
       if (!p) return;
+      const token = p.id;
       el.lbImage.src = p.src;
-      el.lbImage.alt = (p.memo || '가족 사진') + ' · ' + U.fmtDateLong(p.date);
+      if (isPlaceholder(p.src)) {
+        this.ensureFull(p).then(url => {
+          const cur = state.visible[state.lbIndex];
+          if (cur && cur.id === token && !el.lightbox.hidden) el.lbImage.src = url;
+        }).catch(() => {});
+      }
+      el.lbImage.alt = (p.title || p.memo || '가족 사진') + ' · ' + U.fmtDateLong(p.date);
       el.lbCaption.textContent = (state.lbIndex + 1) + ' / ' + state.visible.length;
       el.lbDate.textContent = U.fmtDateLong(p.date) + (p.builtin ? ' · 보물창고' : ' · 내가 올림');
       el.lbMemo.textContent = p.memo || '메모를 남겨 보세요';
@@ -891,9 +953,11 @@
       const p = state.visible[state.lbIndex];
       if (!p) return;
       if (p.builtin) {
-        const a = document.createElement('a');
-        a.href = p.src; a.download = p.id + '.jpg';
-        document.body.appendChild(a); a.click(); a.remove();
+        this.ensureFull(p).then(url => {
+          const a = document.createElement('a');
+          a.href = url; a.download = p.id + '.jpg';
+          document.body.appendChild(a); a.click(); a.remove();
+        }).catch(() => U.toast('사진을 내려받지 못했어요.', 'bad'));
       } else {
         fetch(p.src).then(r => r.blob()).then(b => U.download(b, (p.name || p.id) + '.jpg'))
           .catch(() => U.toast('내려받기에 실패했어요.', 'bad'));
@@ -928,8 +992,15 @@
         void el.frameImage.offsetWidth;
         el.frameImage.style.animation = '';
       };
+      const token = p.id;
       el.frameImage.src = p.src;
-      el.frameImage.alt = p.memo || '가족 사진';
+      if (isPlaceholder(p.src)) {
+        this.ensureFull(p).then(url => {
+          const cur = list[state.frame.index % list.length];
+          if (cur && cur.id === token && !el.frameMode.hidden) el.frameImage.src = url;
+        }).catch(() => {});
+      }
+      el.frameImage.alt = p.title || p.memo || '가족 사진';
       el.frameDate.textContent = U.fmtDateLong(p.date);
       el.frameMemo.textContent = p.memo || '';
       const tags = (p.tags || []).concat(p.themes || []);

@@ -111,6 +111,9 @@
       if (CY.photos) {
         try { CY.photos.rebuild(); CY.photos.render(); } catch (e) { console.warn('[보물창고] 사진첩 갱신 실패', e); }
       }
+      if (CY.video && CY.video.refreshBuiltin) {
+        try { CY.video.refreshBuiltin(); } catch (e) { console.warn('[보물창고] 동영상 보관함 갱신 실패', e); }
+      }
       if (CY.app && CY.app.renderFamily) {
         try { CY.app.renderFamily(); } catch (e) { /* noop */ }
       }
@@ -134,6 +137,9 @@
       this.show();
       if (CY.photos) {
         try { CY.photos.rebuild(); CY.photos.render(); } catch (e) { /* noop */ }
+      }
+      if (CY.video && CY.video.onVaultLock) {
+        try { CY.video.onVaultLock(); } catch (e) { /* noop */ }
       }
       U.toast('미니홈피를 잠갔어요. 🔒');
     },
@@ -209,7 +215,7 @@
       const foot = document.querySelector('.lock-foot');
       if (!foot) return;
       const photos = (CY.photos && CY.photos.state && CY.photos.state.items.length) || 34;
-      foot.innerHTML = '<span>일촌 <b>5</b>명</span><span>사진 <b>' + photos + '</b>장</span><span>2011–2026</span>';
+      foot.innerHTML = '<span>일촌 <b>5</b>명</span><span>사진 <b>' + photos + '</b>장</span><span>2008–2026</span>';
     }
   };
 

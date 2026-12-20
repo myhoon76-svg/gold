@@ -16,7 +16,7 @@
   const MAGIC = 'NDG1';
   const IV_BYTES = 12;
   const TOKEN = 'NADIA-TREASURE-CHEST-VAULT-OK';
-  const CONCURRENCY = 6;
+  const CONCURRENCY = 4;
 
   function b64ToBytes(b64) {
     const bin = atob(b64);
@@ -41,6 +41,9 @@
     key: null,
     configCache: null,
     urls: {},          // 논리 경로('photos/f/x.jpg') → Blob URL
+    pending: {},       // 논리 경로 → 복호화 대기 Promise (같은 파일 중복 요청 합치기)
+    queue: [],
+    active: 0,
     ready: false,
     busy: false,
     onProgress: null,
@@ -132,21 +135,50 @@
       return url;
     },
 
+    /* 지연 복호화: 사진 2천 장을 한 번에 풀지 않고, 화면에 보이는 것부터
+       큐에 넣어 동시 4개까지만 차례로 복호화합니다. */
+    load(path) {
+      if (this.urls[path]) return Promise.resolve(this.urls[path]);
+      if (this.pending[path]) return this.pending[path];
+      if (!this.key) {
+        const e = new Error('잠금을 먼저 해제해 주세요.');
+        e.code = 'LOCKED';
+        return Promise.reject(e);
+      }
+      const job = { path, res: null, rej: null };
+      const p = new Promise((res, rej) => { job.res = res; job.rej = rej; });
+      this.pending[path] = p;
+      this.queue.push(job);
+      this.pump();
+      return p;
+    },
+
+    pump() {
+      while (this.active < CONCURRENCY && this.queue.length) {
+        const job = this.queue.shift();
+        this.active++;
+        this.decryptOne(job.path).then(url => {
+          delete this.pending[job.path];
+          job.res(url);
+        }).catch(err => {
+          delete this.pending[job.path];
+          job.rej(err);
+        }).finally(() => {
+          this.active--;
+          this.pump();
+        });
+      }
+    },
+
+    /* 한꺼번에 여러 개를 미리 풀 때 (사용 안 해도 됨) */
     async decryptAll(onProgress) {
       const list = this.builtinPaths();
-      let done = 0, next = 0;
-      const total = list.length;
-      const worker = async () => {
-        while (next < total) {
-          const path = list[next++];
-          await this.decryptOne(path);
-          done++;
-          if (onProgress) onProgress(done, total);
-        }
-      };
-      const workers = [];
-      for (let i = 0; i < Math.min(CONCURRENCY, total); i++) workers.push(worker());
-      await Promise.all(workers);
+      let done = 0;
+      for (const path of list) {
+        await this.load(path);
+        done++;
+        if (onProgress) onProgress(done, list.length);
+      }
       this.ready = true;
     },
 
@@ -183,7 +215,7 @@
         if (!ok) throw wrongCodeError();
         this.key = key;
         try { this.saveSession(await crypto.subtle.exportKey('raw', key)); } catch (e) { /* noop */ }
-        await this.decryptAll(this.onProgress);
+        this.ready = true;
         return true;
       } catch (e) {
         if (e && e.code === 'WRONG_CODE') { this.ready = false; this.key = null; }
@@ -206,7 +238,7 @@
         const ok = await this.verifyKey(key, cfg);
         if (!ok) { this.clearSession(); return false; }
         this.key = key;
-        await this.decryptAll(this.onProgress);
+        this.ready = true;
         return true;
       } catch (e) {
         this.clearSession();
@@ -229,6 +261,9 @@
         try { URL.revokeObjectURL(this.urls[k]); } catch (e) { /* noop */ }
       });
       this.urls = {};
+      const lockErr = new Error('잠겼어요.');
+      this.queue.forEach(job => { try { delete this.pending[job.path]; job.rej(lockErr); } catch (e) { /* noop */ } });
+      this.queue = [];
       this.key = null;
       this.ready = false;
       this.clearSession();

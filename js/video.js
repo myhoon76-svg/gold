@@ -5,6 +5,11 @@
 (function () {
   'use strict';
   const U = CY.util;
+  /* 기본 수록 동영상(암호화 배포본): 잠금 해제 후 복호화한 Blob URL을 씁니다 */
+  function thumbMedia(path) {
+    if (window.CY && CY.vault) return CY.vault.urlFor(path) || '';
+    return path || '';
+  }
 
   /* ───────── 동영상 판별 · 드롭 수집 · 대용량 안전 해시 도우미 ───────── */
   const VIDEO_EXT_RE = /\.(mp4|m4v|mov|webm|mkv|avi|ogv|3gp|mpg|mpeg|ts)$/i;
@@ -240,7 +245,9 @@
         if (!dur || !isFinite(dur)) dur = state.current.duration || 0;
         if (dur && (!state.current.duration || !isFinite(state.current.duration))) {
           state.current.duration = dur;
-          try { CY.store.put('videos', Object.assign({}, state.current, { duration: dur })); } catch (e) { /* noop */ }
+          if (!state.current.builtin) {
+            try { CY.store.put('videos', Object.assign({}, state.current, { duration: dur })); } catch (e) { /* noop */ }
+          }
           this.renderList();
         }
         state.settings.start = 0;
@@ -297,10 +304,64 @@
     },
 
     /* ───────── 보관함 ───────── */
+    builtinList() {
+      const list = (window.CY_DATA && CY_DATA.videos) || [];
+      return list.map(v => ({
+        id: v.id, name: v.title || v.memo || v.id, title: v.title || '', date: v.date || '',
+        category: (v.themes || [])[0] || '', tags: (v.tags || []).slice(), memo: v.memo || '',
+        duration: v.duration || 0, size: v.size || 0, w: v.w, h: v.h,
+        created: 0, builtin: true, srcPath: v.src, thumbPath: v.thumb,
+        thumb: thumbMedia(v.thumb)
+      })).sort((a, b) => (b.date || '').localeCompare(a.date || '') || String(a.id).localeCompare(String(b.id)));
+    },
+
     async load() {
-      state.videos = (await CY.store.all('videos')).sort((a, b) => (b.created || 0) - (a.created || 0));
+      const uploads = (await CY.store.all('videos')).sort((a, b) => (b.created || 0) - (a.created || 0));
+      state.videos = this.builtinList().concat(uploads);
       this.renderList();
       await this.refreshStorage();
+      this.refreshBuiltin();
+    },
+
+    /* 기본 수록 동영상 썸네일(35장)을 잠금 해제 상태에서 복호화해 목록에 채움 */
+    async refreshBuiltin() {
+      const built = state.videos.filter(v => v.builtin);
+      if (!built.length) return;
+      if (!window.CY || !CY.vault) {
+        built.forEach(v => { if (v.thumbPath && !v.thumb) v.thumb = v.thumbPath; });
+        this.renderList();
+        return;
+      }
+      if (!CY.vault.key) return;
+      let changed = false;
+      for (const v of built) {
+        if (v.thumb || !v.thumbPath) continue;
+        try {
+          v.thumb = await CY.vault.load(v.thumbPath);
+          changed = true;
+        } catch (e) { break; }
+      }
+      if (changed) this.renderList();
+    },
+
+    /* 다시 잠글 때: 기본 동영상에서 만든 Blob URL 정리 */
+    onVaultLock() {
+      state.videos.filter(v => v.builtin).forEach(v => {
+        if (state.urls[v.id]) { try { URL.revokeObjectURL(state.urls[v.id]); } catch (e) { /* noop */ } delete state.urls[v.id]; }
+        v.thumb = '';
+      });
+      if (state.current && state.current.builtin) {
+        try { this.stopPreview(); } catch (e) { /* noop */ }
+        state.current = null;
+        try { state.video.removeAttribute('src'); state.video.load(); } catch (e) { /* noop */ }
+        if (el.stageEmpty) el.stageEmpty.hidden = false;
+        if (el.renderBtn) el.renderBtn.disabled = true;
+        if (el.presetBtn) el.presetBtn.disabled = true;
+        if (el.renderResult) el.renderResult.hidden = true;
+        if (state.stage) state.stage.style.aspectRatio = '16 / 9';
+      }
+      this.renderList();
+      this.paintUI();
     },
 
     /* ───────── 저장 용량 표시 (사진첩과 같은 CY.store.estimate 사용) ───────── */
@@ -365,11 +426,14 @@
           '<span class="v-sub">' + U.fmtClock(v.duration || 0) + ' · ' + U.fmtBytes(v.size) +
           (v.date ? ' · ' + U.esc(U.fmtDate(v.date)) : '') + '</span>' +
           (note ? '<span class="v-sub v-note" title="' + U.esc(note) + '">' + U.esc(note) + '</span>' : '');
-        const del = document.createElement('button');
-        del.type = 'button'; del.className = 'v-del'; del.textContent = '✕';
-        del.setAttribute('aria-label', v.name + ' 삭제');
-        del.addEventListener('click', (e) => { e.stopPropagation(); this.deleteVideo(v.id); });
-        row.appendChild(thumb); row.appendChild(meta); row.appendChild(del);
+        row.appendChild(thumb); row.appendChild(meta);
+        if (!v.builtin) {
+          const del = document.createElement('button');
+          del.type = 'button'; del.className = 'v-del'; del.textContent = '✕';
+          del.setAttribute('aria-label', v.name + ' 삭제');
+          del.addEventListener('click', (e) => { e.stopPropagation(); this.deleteVideo(v.id); });
+          row.appendChild(del);
+        }
         row.addEventListener('click', () => this.selectVideo(v.id));
         row.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this.selectVideo(v.id); } });
         li.appendChild(row);
@@ -391,8 +455,25 @@
       el.subBottom.value = '';
       el.stageSubtitleTop.textContent = '';
       el.stageSubtitleBottom.textContent = '';
-      if (!state.urls[id]) state.urls[id] = URL.createObjectURL(v.blob);
+      if (v.builtin) {
+        if (!state.urls[id]) {
+          if (!window.CY || !CY.vault) {
+            state.urls[id] = v.srcPath;
+          } else {
+            el.stageBadge.textContent = '여는 중…';
+            try {
+              state.urls[id] = await CY.vault.load(v.srcPath);
+            } catch (e) {
+              U.toast('영상을 여는 데 실패했어요. 잠금을 다시 해제한 뒤 시도해 주세요.', 'bad');
+              this.renderList();
+              return;
+            }
+          }
+        }
+      }
+        if (!state.urls[id]) state.urls[id] = URL.createObjectURL(v.blob);
       state.video.src = state.urls[id];
+      if (!state.rendering) { el.stageBadge.textContent = 'PREVIEW'; el.stageBadge.classList.remove('rec'); }
       state.video.load();
       el.stageEmpty.hidden = true;
       el.renderBtn.disabled = false;
@@ -407,6 +488,7 @@
     async deleteVideo(id) {
       const v = state.videos.find(x => x.id === id);
       if (!v) return;
+      if (v.builtin) { U.toast('기본으로 들어 있는 동영상은 지울 수 없어요.'); return; }
       if (!confirm('"' + v.name + '" 영상을 보관함에서 지울까요?')) return;
       if (state.current && state.current.id === id) {
         this.stopPreview();
