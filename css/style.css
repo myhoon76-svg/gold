@@ -284,6 +284,7 @@ a{color:var(--orange-deep)}
 .pl-name{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pl-del{font-size:10px;color:var(--muted);padding:0 2px;flex:0 0 auto}
 .pl-del:hover{color:#c0392b}
+.pl-tag{font-size:8px;color:var(--orange-deep);background:var(--orange-mist);border-radius:999px;padding:1px 5px;flex:0 0 auto;letter-spacing:.02em}
 .jukebox-note{margin:7px 0 0;font-size:9.5px;color:var(--muted);line-height:1.45}
 
 /* 픽셀 룸 */

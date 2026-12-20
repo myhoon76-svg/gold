@@ -103,6 +103,7 @@
       if (p.endsWith('.png')) return 'image/png';
       if (p.endsWith('.webp')) return 'image/webp';
       if (p.endsWith('.gif')) return 'image/gif';
+      if (p.endsWith('.mp3')) return 'audio/mpeg';
       return 'image/jpeg';
     },
 
@@ -118,6 +119,11 @@
 
     async decryptOne(path) {
       if (this.urls[path]) return this.urls[path];
+      if (!this.key) {
+        const e = new Error('잠금을 먼저 해제해 주세요.');
+        e.code = 'LOCKED';
+        throw e;
+      }
       const res = await fetch(path + '.enc');
       if (!res.ok) throw new Error(path + ' 복호화 실패 (' + res.status + ')');
       const plain = await this.decryptBuffer(await res.arrayBuffer(), this.key, path);
@@ -216,6 +222,9 @@
 
     /* 다시 잠그기: 복호화한 Blob URL과 키를 모두 해제 */
     lock() {
+      if (window.CY && CY.bgm && typeof CY.bgm.onVaultLock === 'function') {
+        try { CY.bgm.onVaultLock(); } catch (e) { /* noop */ }
+      }
       Object.keys(this.urls).forEach(k => {
         try { URL.revokeObjectURL(this.urls[k]); } catch (e) { /* noop */ }
       });

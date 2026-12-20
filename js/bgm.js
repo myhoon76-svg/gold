@@ -1,7 +1,9 @@
 /* =========================================================
    bgm.js — 싸이월드 감성 주크박스
    ① 내장 3곡: Web Audio API로 직접 연주하는 오르골/피아노/패드 멜로디
-   ② 내 음악: 사용자가 올린 오디오 파일(IndexedDB) 재생
+   ② 싸이월드 감성 오리지널 4곡: AES-GCM-256(.mp3.enc)을 잠금 해제 상태에서
+      CY.vault로 복호화해 Blob URL(audio/mpeg)로 <audio> 재생
+   ③ 내 음악: 사용자가 올린 오디오 파일(IndexedDB) 재생
    ========================================================= */
 (function () {
   'use strict';
@@ -81,6 +83,34 @@
     }
   ];
 
+  /* ───────── 싸이월드 감성 오리지널 4곡 (암호화 .mp3.enc, 잠금 해제 시 복호화) ───────── */
+  const VAULT_TRACKS = [
+    {
+      id: 'enc-rainy-dotori',
+      name: '비 오는 날의 도토리',
+      sub: '싸이월드 감성 BGM · 오리지널 1 · R&B 힙합 발라드',
+      path: 'bgm/cyworld-rainy-dotori.mp3'
+    },
+    {
+      id: 'enc-sea-breeze',
+      name: '동해 바다 산들바람',
+      sub: '싸이월드 감성 BGM · 오리지널 2 · 어쿠스틱 포크 팝',
+      path: 'bgm/cyworld-sea-breeze.mp3'
+    },
+    {
+      id: 'enc-starlight-piano',
+      name: '별빛 피아노',
+      sub: '싸이월드 감성 BGM · 오리지널 3 · 피아노 연주곡',
+      path: 'bgm/cyworld-starlight-piano.mp3'
+    },
+    {
+      id: 'enc-thankyou-nadia',
+      name: '오늘도 고마워, 나디아',
+      sub: '싸이월드 감성 BGM · 오리지널 4 · 인디 팝 발라드',
+      path: 'bgm/cyworld-thankyou-nadia.mp3'
+    }
+  ];
+
   const BGM = {
     tracks: BUILTIN.slice(),
     userTracks: [],
@@ -95,8 +125,9 @@
     master: null,
     delay: null,
     delayGain: null,
-    audio: null,        // 사용자 음악용 <audio>
+    audio: null,        // 사용자 음악·오리지널 BGM용 <audio>
     audioUrl: null,
+    audioEnc: false,    // 현재 <audio> src가 vault가 관리하는 복호화 Blob URL인지
     loopToken: 0,
     rafId: null,
     listeners: [],
@@ -137,7 +168,9 @@
     /* ── 목록 ── */
     track() { return this.tracks[this.current] || null; },
     buildTrackList() {
-      this.tracks = BUILTIN.map(t => Object.assign({ builtin: true }, t)).concat(this.userTracks);
+      this.tracks = BUILTIN.map(t => Object.assign({ builtin: true }, t))
+        .concat(VAULT_TRACKS.map(t => Object.assign({ builtin: false, enc: true }, t)))
+        .concat(this.userTracks);
       if (this.current >= this.tracks.length) this.current = 0;
     },
     setUserTracks(list) {
@@ -171,11 +204,32 @@
         this.scheduleLoop(this.loopStart, this.offset % this.loopDur);
         this.emit();
       } else {
-        if (!tr.blob) { U.toast('음악 파일을 찾을 수 없어요. 다시 추가해 주세요.', 'bad'); return; }
-        if (this.audioUrl !== tr.id) {
-          if (this.audioUrl) URL.revokeObjectURL(this.audio.src);
-          this.audio.src = URL.createObjectURL(tr.blob);
+        let url = null;
+        if (tr.enc) {
+          if (!CY.vault || !CY.vault.key) {
+            U.toast('잠금을 해제하면 오리지널 BGM을 들을 수 있어요. 🔒', 'bad');
+            this.paintMeta();
+            this.renderPlaylist();
+            return;
+          }
+          try {
+            url = await CY.vault.decryptOne(tr.path);
+          } catch (e) {
+            U.toast('오리지널 BGM을 여는 데 실패했어요. 잠금을 다시 해제한 뒤 시도해 주세요.', 'bad');
+            console.warn(e);
+            this.paintMeta();
+            this.renderPlaylist();
+            return;
+          }
+        } else {
+          if (!tr.blob) { U.toast('음악 파일을 찾을 수 없어요. 다시 추가해 주세요.', 'bad'); return; }
+          url = (this.audioUrl === tr.id && this.audio.getAttribute('src')) || URL.createObjectURL(tr.blob);
+        }
+        if (this.audioUrl !== tr.id || this.audio.getAttribute('src') !== url) {
+          this._releaseAudio();
+          this.audio.src = url;
           this.audioUrl = tr.id;
+          this.audioEnc = !!tr.enc;
         }
         try {
           await this.audio.play();
@@ -186,6 +240,40 @@
           console.warn(e);
         }
       }
+      this.paintMeta();
+      this.renderPlaylist();
+    },
+
+    /* <audio>에 물린 소스를 정리. 사용자 음악의 Blob URL만 해제하고,
+       오리지널 BGM의 복호화 URL은 보관함(vault)이 캐시·해제를 맡는다. */
+    _releaseAudio() {
+      if (!this.audio) return;
+      try { this.audio.pause(); } catch (e) { /* noop */ }
+      const src = this.audio.getAttribute('src');
+      if (src && !this.audioEnc && /^blob:/.test(src)) {
+        try { URL.revokeObjectURL(src); } catch (e) { /* noop */ }
+      }
+      if (src) {
+        try { this.audio.removeAttribute('src'); this.audio.load(); } catch (e) { /* noop */ }
+      }
+      this.audioUrl = null;
+      this.audioEnc = false;
+    },
+
+    /* 잠금 버튼(🔒)으로 보관함이 잠길 때: 복호화 BGM 재생을 멈추고 소스를 비운다 */
+    onVaultLock() {
+      if (this.audio) {
+        try { this.audio.pause(); } catch (e) { /* noop */ }
+        const src = this.audio.getAttribute('src');
+        if (src) {
+          try { this.audio.removeAttribute('src'); this.audio.load(); } catch (e) { /* noop */ }
+        }
+      }
+      this.audioUrl = null;
+      this.audioEnc = false;
+      const tr = this.track();
+      if (tr && tr.enc) { this.playing = false; this.offset = 0; }
+      this.emit();
       this.paintMeta();
       this.renderPlaylist();
     },
@@ -213,7 +301,7 @@
     },
     async next(auto) {
       if (this.track() && this.track().builtin) this.stopSources();
-      else this.audio.pause();
+      else this._releaseAudio();
       const wasPlaying = this.playing || auto;
       this.offset = 0; this.playing = false;
       this.current = (this.current + 1) % Math.max(1, this.tracks.length);
@@ -223,7 +311,7 @@
     },
     async prev() {
       if (this.track() && this.track().builtin) this.stopSources();
-      else this.audio.pause();
+      else this._releaseAudio();
       const wasPlaying = this.playing;
       this.offset = 0; this.playing = false;
       this.current = (this.current - 1 + this.tracks.length) % Math.max(1, this.tracks.length);
@@ -233,7 +321,7 @@
     },
     async select(index) {
       if (index === this.current) { await this.toggle(); return; }
-      if (this.track() && this.track().builtin) this.stopSources(); else this.audio.pause();
+      if (this.track() && this.track().builtin) this.stopSources(); else this._releaseAudio();
       const wasPlaying = this.playing;
       this.current = index; this.offset = 0; this.playing = false;
       this.paintMeta(); this.renderPlaylist();
@@ -425,7 +513,13 @@
         name.title = tr.name + ' 재생';
         name.addEventListener('click', () => this.select(i));
         row.appendChild(num); row.appendChild(name);
-        if (!tr.builtin) {
+        if (tr.enc) {
+          const tag = document.createElement('span');
+          tag.className = 'pl-tag';
+          tag.textContent = '오리지널';
+          row.appendChild(tag);
+        }
+        if (!tr.builtin && !tr.enc) {
           const del = document.createElement('button');
           del.type = 'button'; del.className = 'pl-del'; del.textContent = '✕';
           del.setAttribute('aria-label', tr.name + ' 삭제');
