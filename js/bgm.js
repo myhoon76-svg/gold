@@ -662,6 +662,7 @@
       if (!els.list || !els.toggle || !els.body) return;
 
       this.renderList();
+      this.setOpen(true); /* 기본 펼침 — ★ 신비한 바다의 나디아 오프닝이 바로 보이게 */
       els.toggle.addEventListener('click', () => this.setOpen(els.body.hidden));
       els.search.addEventListener('input', () => this.filter());
       els.list.addEventListener('click', (e) => {
