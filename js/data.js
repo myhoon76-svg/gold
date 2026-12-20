@@ -1,7 +1,7 @@
 /* NADIA의 보물창고 — 기본 사진첩 데이터 (34장, 기존 보물창고 매니페스트 그대로) */
 window.CY_DATA = {
   family: ['명훈','민정','재현','동현','주현'],
-  themes: ['여행','가족모임','어릴적 사진'],
+  themes: ['여행','가족모임','어릴적 사진','사진 임시보관함'],
   moods: [
     {key:'happy', emoji:'😊', label:'행복', color:'#ff6b2b'},
     {key:'memory', emoji:'🍂', label:'추억', color:'#b1703a'},
