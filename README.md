@@ -13,7 +13,7 @@ nadia-cyworld-web/
 ├── js/store.js         IndexedDB 저장소 + 공통 유틸리티
 ├── js/vault.js         사진 암호화 보관함 (PBKDF2-SHA256 + AES-GCM-256, Web Crypto)
 ├── js/lock.js          싸이월드 대문 잠금 화면(입장 코드 검증·복호화)
-├── js/bgm.js           내장 오르골/피아노/패드 3곡 + 싸이월드 감성 오리지널 4곡(암호화) + 내 음악 재생
+├── js/bgm.js           내장 오르골/피아노/패드 3곡 + 싸이월드 감성 오리지널 4곡(암호화) + 내 음악 재생 + 싸이월드 40선 유튜브 플레이리스트(접이식 패널)
 ├── js/photos.js        사진첩 · 라이트박스 · 전자 액자 슬라이드쇼
 ├── js/video.js         영상 보관함 + 브라우저 영상 편집실(WebM 렌더)
 ├── js/library.js       도서·자료실(PDF/텍스트/메모/링크)

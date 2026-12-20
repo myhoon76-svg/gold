@@ -273,6 +273,10 @@
       this.audioEnc = false;
       const tr = this.track();
       if (tr && tr.enc) { this.playing = false; this.offset = 0; }
+      /* 싸이월드 40선 유튜브 플레이어가 재생 중이면 함께 멈춘다 */
+      if (window.CY && CY.cy40 && typeof CY.cy40.pauseExternal === 'function') {
+        try { CY.cy40.pauseExternal(); } catch (e) { /* noop */ }
+      }
       this.emit();
       this.paintMeta();
       this.renderPlaylist();
@@ -565,4 +569,211 @@
   };
 
   CY.bgm = BGM;
+})();
+
+/* =========================================================
+   싸이월드 40선 — 유튜브 플레이리스트 (1132 PLAYLIST)
+   · 영상: https://www.youtube.com/watch?v=d77YfrWW8eo (2:41:33, 재수정·음질개선 버전)
+   · 곡을 누르면 youtube-nocookie.com/embed iframe을 그 곡의 타임스탬프(start)로 불러옵니다.
+   · 유튜브 임베드가 막힌 환경에서도 100% 들을 수 있게 '유튜브에서 바로 열기'(&t=초s) 링크를 함께 둡니다.
+   · 유튜브 재생을 시작할 때 주크박스 BGM이 재생 중이면 자동으로 일시정지합니다.
+   ========================================================= */
+(function () {
+  'use strict';
+  const U = CY.util;
+  const VIDEO_ID = 'd77YfrWW8eo';
+  const EMBED_BASE = 'https://www.youtube-nocookie.com/embed/' + VIDEO_ID;
+  const WATCH_BASE = 'https://www.youtube.com/watch?v=' + VIDEO_ID;
+
+  /* 사용자가 보낸 이미지 그대로 1~40번(17번은 건너뛴 원본 목록), 39곡 */
+  const SONGS = [
+    { n: 1, t: '00:01', name: '프리스타일 - Y' },
+    { n: 2, t: '04:35', name: '샵(S#arp) - 내입술 따뜻한 커피처럼' },
+    { n: 3, t: '08:19', name: '윤미래 - Memories' },
+    { n: 4, t: '12:30', name: '박명호 - 사진(하늘만 바라봐)' },
+    { n: 5, t: '16:27', name: '에픽하이 - 우산' },
+    { n: 6, t: '21:22', name: '리쌍 - Ballerino' },
+    { n: 7, t: '25:44', name: '키네틱플로우 - 몽환의 숲' },
+    { n: 8, t: '29:49', name: 'MC몽 - 너에게 쓰는 편지' },
+    { n: 9, t: '33:15', name: '브라운 아이즈 - 벌써 일년' },
+    { n: 10, t: '36:41', name: '김동률 - 다시 사랑한다 말할까' },
+    { n: 11, t: '41:27', name: '프리스타일 - 수취인불명' },
+    { n: 12, t: '45:25', name: '싸이 - 낙원' },
+    { n: 13, t: '49:07', name: 'MC 스나이퍼 - BK Love' },
+    { n: 14, t: '53:28', name: '타우 - 우리들의 행복한 시간' },
+    { n: 15, t: '57:15', name: '넬 - 기억을 걷는 시간' },
+    { n: 16, t: '01:02:27', name: '다이나믹 듀오 - Ring My Bell' },
+    { n: 18, t: '01:06:15', name: '바이브 - Promise U' },
+    { n: 19, t: '01:10:19', name: '포맨 - 다시 사랑할 수 있을까' },
+    { n: 20, t: '01:14:59', name: 'Brown Eyed Girls - Far Away' },
+    { n: 21, t: '01:18:41', name: '키네틱플로우 - 헤어지던 밤' },
+    { n: 22, t: '01:23:04', name: '리쌍 - 헤어지지 못하는 여자, 떠나가지 못하는 남자' },
+    { n: 23, t: '01:27:47', name: '임정희 - 눈물이 안났어' },
+    { n: 24, t: '01:31:24', name: '씨야 - 사랑의 인사' },
+    { n: 25, t: '01:35:56', name: 'izi - 응급실' },
+    { n: 26, t: '01:39:38', name: '버즈 - 남자를 몰라' },
+    { n: 27, t: '01:43:47', name: '에이트 - 사랑을 잃고 난 노래하네' },
+    { n: 28, t: '01:47:47', name: '리쌍 - Rush' },
+    { n: 29, t: '01:51:38', name: '나얼 - 귀로' },
+    { n: 30, t: '01:56:03', name: '김종국 & SG 워너비 - 바람만 바람만' },
+    { n: 31, t: '02:00:23', name: '마골피 - 비행소녀' },
+    { n: 32, t: '02:05:59', name: '버즈 - 가시' },
+    { n: 33, t: '02:08:58', name: 'MC 스나이퍼 - 봄이여 오라' },
+    { n: 34, t: '02:12:42', name: '리즈 - 그댄 행복에 살텐데' },
+    { n: 35, t: '02:17:21', name: '바이브 - 사진을 보다가' },
+    { n: 36, t: '02:21:56', name: '클래지콰이 - She Is' },
+    { n: 37, t: '02:25:40', name: '더 넛츠 - 잔소리' },
+    { n: 38, t: '02:29:36', name: '임정희 - 시계태엽' },
+    { n: 39, t: '02:33:05', name: '배치기 - 현관을 열면' },
+    { n: 40, t: '02:37:48', name: '이루 - 까만안경' }
+  ];
+
+  function toSec(t) {
+    const p = String(t).split(':').map((x) => Number(x) || 0);
+    if (p.length === 3) return p[0] * 3600 + p[1] * 60 + p[2];
+    if (p.length === 2) return p[0] * 60 + p[1];
+    return p[0] || 0;
+  }
+
+  const Cy40 = {
+    videoId: VIDEO_ID,
+    watchUrl: WATCH_BASE,
+    songs: SONGS,
+    youtubeActive: false,
+    currentSong: null,
+    els: {},
+
+    init() {
+      if (this._inited) return;
+      this._inited = true;
+      const $ = (id) => document.getElementById(id);
+      const els = this.els = {
+        section: $('cy40'), toggle: $('cy40Toggle'), all: $('cy40All'), body: $('cy40Body'),
+        stage: $('cy40Stage'), frame: $('cy40Frame'), placeholder: $('cy40Placeholder'),
+        now: $('cy40Now'), open: $('cy40Open'), search: $('cy40Search'), count: $('cy40Count'),
+        list: $('cy40List'), empty: $('cy40Empty')
+      };
+      if (!els.list || !els.toggle || !els.body) return;
+
+      this.renderList();
+      els.toggle.addEventListener('click', () => this.setOpen(els.body.hidden));
+      els.search.addEventListener('input', () => this.filter());
+      els.list.addEventListener('click', (e) => {
+        const btn = e.target.closest('.cy40-item');
+        if (!btn) return;
+        const song = SONGS.find((s) => String(s.n) === btn.dataset.num);
+        if (song) this.playSong(song, btn);
+      });
+
+      /* 주크박스 BGM을 새로 재생하면 유튜브 재생을 잠시 멈춘다 */
+      if (CY.bgm && typeof CY.bgm.onChange === 'function') {
+        CY.bgm.onChange((s) => { if (s && s.playing && this.youtubeActive) this.pauseExternal(); });
+      }
+    },
+
+    setOpen(open) {
+      const { body, toggle } = this.els;
+      if (!body || !toggle) return;
+      body.hidden = !open;
+      toggle.setAttribute('aria-expanded', String(open));
+      toggle.textContent = open ? '목록 닫기 ▴' : '목록 열기 ▾';
+    },
+
+    renderList() {
+      const { list } = this.els;
+      if (!list) return;
+      const frag = document.createDocumentFragment();
+      SONGS.forEach((song) => {
+        const li = document.createElement('li');
+        li.className = 'cy40-li';
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'cy40-item';
+        btn.dataset.num = String(song.n);
+        btn.dataset.time = song.t;
+        btn.dataset.sec = String(toSec(song.t));
+        btn.title = song.name + ' · ' + song.t + '부터 재생';
+        const num = document.createElement('span'); num.className = 'cy40-num'; num.textContent = String(song.n);
+        const name = document.createElement('span'); name.className = 'cy40-name'; name.textContent = song.name;
+        const time = document.createElement('span'); time.className = 'cy40-time'; time.textContent = song.t;
+        btn.appendChild(num); btn.appendChild(name); btn.appendChild(time);
+        li.appendChild(btn);
+        frag.appendChild(li);
+      });
+      list.textContent = '';
+      list.appendChild(frag);
+      this.filter();
+    },
+
+    filter() {
+      const { search, count, list, empty } = this.els;
+      if (!list) return;
+      const q = (search && search.value ? search.value : '').trim().toLowerCase();
+      let shown = 0;
+      list.querySelectorAll('.cy40-item').forEach((btn) => {
+        const li = btn.parentElement;
+        const hay = (btn.dataset.num + ' ' + btn.dataset.time + ' ' + btn.querySelector('.cy40-name').textContent).toLowerCase();
+        const hit = !q || hay.includes(q);
+        if (li) li.hidden = !hit;
+        if (hit) shown++;
+      });
+      if (count) count.textContent = shown + '곡';
+      if (empty) empty.hidden = shown > 0;
+    },
+
+    embedUrl(sec) {
+      let url = EMBED_BASE + '?start=' + sec + '&autoplay=1&rel=0&playsinline=1&hl=ko&enablejsapi=1';
+      if (/^https?:$/.test(location.protocol)) url += '&origin=' + encodeURIComponent(location.origin);
+      return url;
+    },
+
+    playSong(song, btn) {
+      const els = this.els;
+      if (!els.frame) return;
+      /* 1) 주크박스 BGM이 재생 중이면 자동으로 일시정지 — 소리가 겹치지 않게 */
+      if (CY.bgm && CY.bgm.playing) {
+        try { CY.bgm.pause(); } catch (e) { /* noop */ }
+        U.toast('주크박스 BGM을 잠시 멈췄어요.');
+      }
+      this.setOpen(true);
+      const sec = toSec(song.t);
+      const url = this.embedUrl(sec);
+
+      els.frame.hidden = false;
+      if (els.placeholder) els.placeholder.hidden = true;
+      const cur = els.frame.getAttribute('src') || '';
+      if (cur === url) {
+        /* 같은 곡을 다시 누르면 처음부터 다시 재생 */
+        els.frame.src = 'about:blank';
+        setTimeout(() => { try { els.frame.src = url; } catch (e) { /* noop */ } }, 30);
+      } else {
+        els.frame.src = url;
+      }
+      this.youtubeActive = true;
+      this.currentSong = song;
+
+      if (els.now) els.now.textContent = song.n + '번 · ' + song.name + ' — ' + song.t + '부터';
+      if (els.open) els.open.href = WATCH_BASE + '&t=' + sec + 's';
+
+      els.list.querySelectorAll('.cy40-item').forEach((b) => {
+        const on = b === btn;
+        b.classList.toggle('is-on', on);
+        if (on) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
+      });
+    },
+
+    /* 유튜브 iframe을 잠시 멈춤 (주크박스 BGM 재생 시작·대문 잠금 시) */
+    pauseExternal() {
+      const frame = this.els && this.els.frame;
+      this.youtubeActive = false;
+      if (!frame || frame.hidden) return;
+      try {
+        frame.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'pauseVideo', args: [] }), 'https://www.youtube-nocookie.com');
+      } catch (e) { /* noop */ }
+    }
+  };
+
+  CY.cy40 = Cy40;
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => Cy40.init());
+  else Cy40.init();
 })();
