@@ -325,6 +325,7 @@
   const LS_OVR = 'cy_overrides_v1';
   const LS_MOOD = 'cy_moods_v1';
   const LS_VISIT = 'cy_visit_v1';
+  const LS_ROT = 'cy_photo_rot_v1';
 
   const defaults = {
     intro: '가족의 사진과 마음을 모아 두는 작은 서랍.',
@@ -362,6 +363,19 @@
       writeJSON(LS_OVR, this.overrides);
     },
 
+    /* 기본(서버) 사진 회전 각도(0/90/180/270) — 사진 ID별로 localStorage에 보관 */
+    rotations: readJSON(LS_ROT, {}),
+    getRotation(id) {
+      const a = Number(this.rotations[id]) || 0;
+      return ((a % 360) + 360) % 360;
+    },
+    setRotation(id, deg) {
+      const a = ((Number(deg) || 0) % 360 + 360) % 360;
+      if (a) this.rotations[id] = a; else delete this.rotations[id];
+      writeJSON(LS_ROT, this.rotations);
+      return a;
+    },
+
     moods: readJSON(LS_MOOD, {}),
     setMood(key, dateISO) {
       const d = dateISO || U.todayISO();
@@ -381,7 +395,7 @@
 
     reset() {
       try {
-        [LS_KEY, LS_OVR, LS_MOOD, LS_VISIT].forEach(k => localStorage.removeItem(k));
+        [LS_KEY, LS_OVR, LS_MOOD, LS_VISIT, LS_ROT].forEach(k => localStorage.removeItem(k));
         STORES.forEach(n => localStorage.removeItem('cy_mem_' + n));
       } catch (e) { /* noop */ }
     },
@@ -390,6 +404,7 @@
         settings: this.settings,
         overrides: this.overrides,
         moods: this.moods,
+        rotations: this.rotations,
         visits: this.visits
       };
     },
@@ -398,6 +413,7 @@
       if (obj.settings) { this.settings = Object.assign({}, defaults, obj.settings); writeJSON(LS_KEY, this.settings); }
       if (obj.overrides) { this.overrides = obj.overrides; writeJSON(LS_OVR, this.overrides); }
       if (obj.moods) { this.moods = obj.moods; writeJSON(LS_MOOD, this.moods); }
+      if (obj.rotations) { this.rotations = obj.rotations; writeJSON(LS_ROT, this.rotations); }
       if (obj.visits) { writeJSON(LS_VISIT, obj.visits); }
     }
   };

@@ -11,6 +11,13 @@
     return path || '';
   }
 
+  /* 동영상 고유 번호: 기본 수록 v01~v110 → #V001~#V110 (로컬 업로드는 #VL001…) */
+  function videoNum(id) {
+    const m = /^v(\d+)$/i.exec(String(id || ''));
+    if (m) return '#V' + String(Number(m[1])).padStart(3, '0');
+    return '';
+  }
+
   /* ───────── 동영상 판별 · 드롭 수집 · 대용량 안전 해시 도우미 ───────── */
   const VIDEO_EXT_RE = /\.(mp4|m4v|mov|webm|mkv|avi|ogv|3gp|mpg|mpeg|ts)$/i;
   function isVideoFile(file) {
@@ -203,7 +210,7 @@
       ['videoList', 'videoCount', 'videoInput', 'uploadVideoBtn', 'videoDrop', 'editorCard',
         'uploadVideoFolderBtn', 'videoFolderInput', 'videoDedupeBtn', 'videoDropOverlay',
         'videoStorageBadge', 'videoStorageUsed', 'videoStorageQuota', 'videoStorageBar', 'videoStorageSub',
-        'editorCanvas', 'stageEmpty', 'stageBadge', 'stageSubtitleTop', 'stageSubtitleBottom',
+        'editorCanvas', 'stageEmpty', 'stageBadge', 'stageNum', 'stageSubtitleTop', 'stageSubtitleBottom',
         'trimStart', 'trimEnd', 'trimLabel', 'trimStartLabel', 'trimEndLabel',
         'filterChips', 'filterLabel', 'brightness', 'brightnessOut', 'contrast', 'contrastOut',
         'speed', 'speedLabel', 'subTop', 'subBottom', 'renderBtn', 'presetBtn', 'renderProgress',
@@ -307,7 +314,7 @@
     builtinList() {
       const list = (window.CY_DATA && CY_DATA.videos) || [];
       return list.map(v => ({
-        id: v.id, name: v.title || v.memo || v.id, title: v.title || '', date: v.date || '',
+        id: v.id, num: videoNum(v.id), name: v.title || v.memo || v.id, title: v.title || '', date: v.date || '',
         category: (v.themes || [])[0] || '', tags: (v.tags || []).slice(), memo: v.memo || '',
         duration: v.duration || 0, size: v.size || 0, w: v.w, h: v.h,
         created: 0, builtin: true, srcPath: v.src, thumbPath: v.thumb,
@@ -317,6 +324,11 @@
 
     async load() {
       const uploads = (await CY.store.all('videos')).sort((a, b) => (b.created || 0) - (a.created || 0));
+      /* 로컬 업로드는 이른 등록 순으로 #VL001… 번호를 붙임 */
+      const upAsc = uploads.slice().sort((a, b) => (a.created || 0) - (b.created || 0) || String(a.id).localeCompare(String(b.id)));
+      const upNum = {};
+      upAsc.forEach((u, i) => { upNum[u.id] = '#VL' + String(i + 1).padStart(3, '0'); });
+      uploads.forEach(u => { u.num = upNum[u.id]; });
       state.videos = this.builtinList().concat(uploads);
       this.renderList();
       await this.refreshStorage();
@@ -415,6 +427,12 @@
           img.src = v.thumb; img.alt = '';
           thumb.appendChild(img);
         } else thumb.textContent = '🎞️';
+        if (v.num) {
+          const num = document.createElement('span');
+          num.className = 'v-num';
+          num.textContent = v.num;
+          thumb.appendChild(num);
+        }
         const meta = document.createElement('span');
         meta.className = 'v-meta';
         const noteParts = [];
@@ -1067,6 +1085,10 @@
       el.playPreview.disabled = !has || state.rendering;
       el.stopPreview.disabled = !has || state.rendering;
       el.mimeLabel.textContent = state.outputMime.replace('video/', '').split(';')[0].toUpperCase();
+      if (el.stageNum) {
+        el.stageNum.hidden = !has;
+        el.stageNum.textContent = has ? (state.current.num || '') : '';
+      }
       this.paintTrim();
       this.paintTransport();
     },

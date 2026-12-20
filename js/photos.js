@@ -129,12 +129,40 @@
     } catch (e) { return null; }
   }
 
+  /* ───────── 64bit dHash(지각 해시) — 로컬 NEW 사진 ↔ 기존/서로 중복 비교 ───────── */
+  const DHASH_THRESHOLD = 3;
+  function popcount32(x) {
+    x = x - ((x >>> 1) & 0x55555555);
+    x = (x & 0x33333333) + ((x >>> 2) & 0x33333333);
+    return (((x + (x >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24;
+  }
+  function wordsFromHex(hex) {
+    if (typeof hex !== 'string' || hex.length !== 16) return null;
+    const hi = parseInt(hex.slice(0, 8), 16), lo = parseInt(hex.slice(8), 16);
+    if (isNaN(hi) || isNaN(lo)) return null;
+    return [hi, lo];
+  }
+  function hammingWords(a, b) {
+    return popcount32((a[0] ^ b[0]) >>> 0) + popcount32((a[1] ^ b[1]) >>> 0);
+  }
+  function minDist4x4(a, b) {
+    let best = 65;
+    for (let i = 0; i < a.length; i++) {
+      for (let j = 0; j < b.length; j++) {
+        const d = hammingWords(a[i], b[j]);
+        if (d < best) best = d;
+      }
+    }
+    return best;
+  }
+
   const state = {
     items: [],
     uploads: [],
     urlCache: {},
     saving: false,
     deduping: false,
+    rotating: false,
     storage: null,
     filters: { family: 'all', theme: 'all', year: 'all', sort: 'new', q: '' },
     visible: [],
@@ -154,6 +182,7 @@
         'photoMore', 'photoMoreWrap',
         'photoStorageBadge', 'photoStorageUsed', 'photoStorageQuota', 'photoStorageBar', 'photoStorageSub',
         'lightbox', 'lbImage', 'lbCaption', 'lbDate', 'lbMemo', 'lbTags', 'lbPrev', 'lbNext', 'lbClose',
+        'lbNum', 'lbRotL', 'lbRotR',
         'lbForm', 'lbDateInput', 'lbMemoInput', 'lbFamilyChecks', 'lbThemeSelect', 'lbDownload', 'lbDelete', 'lbEdit', 'lbFrame',
         'frameMode', 'frameImage', 'frameDate', 'frameMemo', 'frameTag', 'frameIndex', 'frameClock',
         'framePrev', 'frameNext', 'frameToggle', 'frameClose', 'tickerPhotos'
@@ -208,13 +237,14 @@
 
     rebuild() {
       const ovr = CY.meta.overrides || {};
-      const builtin = D.photos.map(p => {
+      const builtin = D.photos.map((p, idx) => {
         const o = ovr[p.id] || {};
         return Object.assign({}, p, {
           memo: o.memo != null ? o.memo : p.memo,
           date: o.date || p.date,
           tags: o.tags ? o.tags.slice() : p.tags.slice(),
           themes: o.themes ? o.themes.slice() : p.themes.slice(),
+          num: '#' + String(p.no || (idx + 1)).padStart(4, '0'),
           src: media(p.src),
           thumb: media(p.thumb),
           srcPath: p.src,
@@ -222,6 +252,9 @@
           builtin: true
         });
       });
+      const upAsc = state.uploads.slice().sort((a, b) => (a.created || 0) - (b.created || 0) || String(a.id).localeCompare(String(b.id)));
+      const upNum = {};
+      upAsc.forEach((it, i) => { upNum[it.id] = '#L' + String(i + 1).padStart(3, '0'); });
       const uploads = state.uploads.map(item => {
         const o = ovr[item.id] || {};
         const cache = state.urlCache[item.id] || (state.urlCache[item.id] = {
@@ -235,6 +268,7 @@
           tags: o.tags ? o.tags.slice() : (item.tags || []).slice(),
           themes: o.themes ? o.themes.slice() : (item.themes || []).slice(),
           w: item.w, h: item.h,
+          num: upNum[item.id] || '#L000',
           src: cache.src, thumb: cache.thumb,
           builtin: false,
           name: item.name,
@@ -345,6 +379,10 @@
       el.lightbox.querySelector('.lb-backdrop').addEventListener('click', () => this.closeLightbox());
       el.lbForm.addEventListener('submit', (e) => { e.preventDefault(); this.saveLightbox(); });
       el.lbDelete.addEventListener('click', () => this.deleteCurrent());
+      if (el.lbRotL) el.lbRotL.addEventListener('click', () => this.rotateCurrent(-1));
+      if (el.lbRotR) el.lbRotR.addEventListener('click', () => this.rotateCurrent(1));
+      if (el.lbImage) el.lbImage.addEventListener('load', () => { if (!el.lightbox.hidden) this.layoutLbImage(); });
+      window.addEventListener('resize', U.debounce(() => { if (!el.lightbox.hidden) this.layoutLbImage(); }, 120));
       el.lbFrame.addEventListener('click', () => {
         const p = state.visible[state.lbIndex];
         if (!p) return;
@@ -396,7 +434,7 @@
         else if (f.theme !== 'all' && !(p.themes || []).includes(f.theme)) return false;
         if (f.year !== 'all' && (p.date || '').slice(0, 4) !== f.year) return false;
         if (q) {
-          const hay = [p.title, p.memo, (p.tags || []).join(' '), (p.themes || []).join(' '), p.date, p.name || ''].join(' ').toLowerCase();
+          const hay = [p.num, p.title, p.memo, (p.tags || []).join(' '), (p.themes || []).join(' '), p.date, p.name || ''].join(' ').toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
@@ -472,17 +510,25 @@
       });
     },
 
+    angleOf(p) {
+      if (!p || !p.builtin) return 0;
+      const a = (CY.meta && CY.meta.getRotation) ? CY.meta.getRotation(p.id) : (p.rot || 0);
+      return ((Number(a) || 0) % 360 + 360) % 360;
+    },
+
     cardHTML(p) {
       const tags = (p.tags || []).slice(0, 3).map(t => '<span class="ph-badge">' + U.esc(t) + '</span>').join('');
       const themes = (p.themes || []).slice(0, 2).map(t => '<span class="ph-badge theme">' + U.esc(t) + '</span>').join('');
       const isNew = !p.builtin ? '<span class="ph-badge new">NEW</span>' : '';
       const pending = isPlaceholder(p.thumb);
+      const rot = this.angleOf(p);
+      const rotAttr = rot ? ' style="--rot:' + rot + 'deg"' : '';
       const thumbAttr = pending
-        ? 'src="' + PH + '" data-thumb-path="' + U.esc(p.thumbPath || '') + '" class="is-pending"'
-        : 'src="' + U.esc(p.thumb) + '"';
-      return '<button class="photo-card" type="button" data-id="' + U.esc(p.id) + '">' +
+        ? 'src="' + PH + '" data-thumb-path="' + U.esc(p.thumbPath || '') + '" class="is-pending"' + rotAttr
+        : 'src="' + U.esc(p.thumb) + '"' + rotAttr;
+      return '<button class="photo-card" type="button" data-id="' + U.esc(p.id) + '" data-num="' + U.esc(p.num || '') + '">' +
         '<span class="ph-tape" aria-hidden="true"></span>' +
-        '<span class="photo-thumb"><img ' + thumbAttr + ' alt="' + U.esc(p.title || p.memo || p.date) + '" title="' + U.esc(p.title || p.memo || p.date) + '" loading="lazy" decoding="async" /></span>' +
+        '<span class="photo-thumb"><span class="ph-num" aria-label="사진 번호 ' + U.esc(p.num || '') + '">' + U.esc(p.num || '') + '</span><img ' + thumbAttr + ' alt="' + U.esc(p.title || p.memo || p.date) + '" title="' + U.esc(p.title || p.memo || p.date) + '" loading="lazy" decoding="async" /></span>' +
         '<span class="ph-caption"><span class="ph-memo">' + U.esc(p.memo || p.title || '메모 없는 사진') + '</span>' +
         '<span class="ph-date">' + U.esc(U.fmtDate(p.date)) + '</span></span>' +
         '<span class="ph-badges">' + isNew + tags + themes + '</span>' +
@@ -634,7 +680,7 @@
       U.toast(msg, fail ? 'bad' : 'good');
     },
 
-    /* ───────── 🧹 중복 사진 정리 ───────── */
+    /* ───────── 🧹 중복 사진 정리 (SHA-256 완전 동일 + dHash 4방향 근접 + 기존 3,180장 대조) ───────── */
     async cleanDuplicates() {
       if (state.saving) { U.toast('사진을 담고 있어요. 진행률이 끝날 때까지 잠시만 기다려 주세요.'); return; }
       if (state.deduping) return;
@@ -651,7 +697,7 @@
           if (!item.origHash) { item.origHash = item.hash || await hashBlob(item.blob); changed = true; }
           if (changed) { try { await CY.store.put('photos', item); } catch (e) { /* noop */ } }
         }
-        /* hash(저장본) · origHash(원본) 중 같은 값을 공유하는 사진을 한 그룹으로 묶기 */
+        /* (a) SHA-256 완전 동일: hash(저장본) · origHash(원본) 중 같은 값을 공유하는 사진을 한 그룹으로 */
         const parent = new Map();
         const find = (x) => { while (parent.get(x) !== x) { parent.set(x, parent.get(parent.get(x))); x = parent.get(x); } return x; };
         const union = (a, b) => { const ra = find(a), rb = find(b); if (ra !== rb) parent.set(ra, rb); };
@@ -671,39 +717,109 @@
           groups.get(r).push(it);
         });
         const dupGroups = Array.from(groups.values()).filter(g => g.length > 1);
-        const dupCount = dupGroups.reduce((n, g) => n + g.length - 1, 0);
-        if (!dupCount) {
-          U.toast('중복된 사진이 없어요', 'good');
-          return;
-        }
-        if (!confirm('똑같은 사진 ' + dupCount + '장을 찾았어요. 한 장씩만 남기고 지울까요?')) return;
-        let removed = 0, freed = 0;
+        const exactVictims = [];
         for (const g of dupGroups) {
           /* 가장 오래된(created 최소) 한 장만 남김 */
           g.sort((a, b) => (a.created || 0) - (b.created || 0) || String(a.id).localeCompare(String(b.id)));
-          for (let k = 1; k < g.length; k++) {
-            const victim = g[k];
-            try {
-              await CY.store.del('photos', victim.id);
-              CY.meta.clearOverride(victim.id);
-              if (state.urlCache[victim.id]) {
-                try {
-                  URL.revokeObjectURL(state.urlCache[victim.id].src);
-                  URL.revokeObjectURL(state.urlCache[victim.id].thumb);
-                } catch (e) { /* noop */ }
-                delete state.urlCache[victim.id];
-              }
-              freed += ((victim.blob && victim.blob.size) || 0) + ((victim.thumb && victim.thumb.size) || 0);
-              removed++;
-            } catch (e) { console.warn('중복 사진 삭제 실패', victim.id, e); }
+          for (let k = 1; k < g.length; k++) exactVictims.push(g[k]);
+        }
+        const exactIds = new Set(exactVictims.map(v => v.id));
+        const survivors = all.filter(it => !exactIds.has(it.id));
+
+        /* (b) 64bit dHash(4방향 0·90·180·270°) — 로컬 NEW끼리(거리 ≤ 3) + 기존 서버 사진(거리 ≤ 3)과의 겹침 */
+        const nearVictims = [];
+        const serverVictims = [];
+        const hashes = (typeof window !== 'undefined' && Array.isArray(window.CY_PHOTO_HASHES)) ? window.CY_PHOTO_HASHES : null;
+        if (survivors.length) {
+          if (btn) btn.textContent = '🧹 비슷한 사진 찾는 중…';
+          const srv = [];
+          if (hashes && hashes.length) {
+            for (let i = 0; i < hashes.length; i++) {
+              const w = wordsFromHex(hashes[i]);
+              if (w) srv.push(w);
+            }
           }
+          const info = [];
+          for (const it of survivors) {
+            let hs = null;
+            try {
+              const hexes = await this.dhash4(it.blob);
+              hs = hexes.map(wordsFromHex).filter(Boolean);
+            } catch (e) { hs = null; console.warn('dHash 계산 실패', it.id, e); }
+            let srvDist = 65;
+            if (hs && hs.length && srv.length) {
+              for (let i = 0; i < srv.length; i++) {
+                for (let k = 0; k < hs.length; k++) {
+                  const d = hammingWords(hs[k], srv[i]);
+                  if (d < srvDist) srvDist = d;
+                }
+                if (srvDist === 0) break;
+              }
+            }
+            info.push({ item: it, hs, srvDist });
+          }
+          const leftover = [];
+          info.forEach(li => { if (li.hs && li.srvDist <= DHASH_THRESHOLD) serverVictims.push(li); else leftover.push(li); });
+          /* 로컬 NEW 끼리 — dHash(4방향) 거리 ≤ 3 이면 한 그룹 (연결 요소) */
+          const lp = new Map();
+          const lfind = (x) => { while (lp.get(x) !== x) { lp.set(x, lp.get(lp.get(x))); x = lp.get(x); } return x; };
+          const lunion = (a, b) => { const ra = lfind(a), rb = lfind(b); if (ra !== rb) lp.set(ra, rb); };
+          leftover.forEach(li => lp.set(li.item.id, li.item.id));
+          for (let i = 0; i < leftover.length; i++) {
+            for (let j = i + 1; j < leftover.length; j++) {
+              const a = leftover[i], b = leftover[j];
+              if (!a.hs || !b.hs) continue;
+              if (minDist4x4(a.hs, b.hs) <= DHASH_THRESHOLD) lunion(a.item.id, b.item.id);
+            }
+          }
+          const lgroups = new Map();
+          leftover.forEach(li => {
+            const r = lfind(li.item.id);
+            if (!lgroups.has(r)) lgroups.set(r, []);
+            lgroups.get(r).push(li.item);
+          });
+          lgroups.forEach(g => {
+            if (g.length < 2) return;
+            /* 더 큰 해상도(가로×세로) 우선, 같으면 이른 등록(created 최소) 유지 */
+            g.sort((a, b) => ((b.w || 0) * (b.h || 0)) - ((a.w || 0) * (a.h || 0)) || (a.created || 0) - (b.created || 0) || String(a.id).localeCompare(String(b.id)));
+            for (let k = 1; k < g.length; k++) nearVictims.push(g[k]);
+          });
+        }
+
+        const localCount = exactVictims.length + nearVictims.length;
+        const serverCount = serverVictims.length;
+        const total = localCount + serverCount;
+        if (!total) {
+          U.toast('중복된 사진이 없어요', 'good');
+          return;
+        }
+        const msg = '중복 사진 ' + total + '장을 찾았어요.\n' +
+          '· 로컬 NEW끼리 겹침: ' + localCount + '장\n' +
+          '· 기존 사진 3,180장과 겹침: ' + serverCount + '장\n한 장씩만 남기고 지울까요?';
+        if (!confirm(msg)) return;
+        let removed = 0, freed = 0;
+        const victims = exactVictims.concat(nearVictims, serverVictims.map(li => li.item));
+        for (const victim of victims) {
+          try {
+            await CY.store.del('photos', victim.id);
+            CY.meta.clearOverride(victim.id);
+            if (state.urlCache[victim.id]) {
+              try {
+                URL.revokeObjectURL(state.urlCache[victim.id].src);
+                URL.revokeObjectURL(state.urlCache[victim.id].thumb);
+              } catch (e) { /* noop */ }
+              delete state.urlCache[victim.id];
+            }
+            freed += ((victim.blob && victim.blob.size) || 0) + ((victim.thumb && victim.thumb.size) || 0);
+            removed++;
+          } catch (e) { console.warn('중복 사진 삭제 실패', victim.id, e); }
         }
         state.uploads = await CY.store.all('photos');
         this.rebuild(); this.render();
         if (CY.app && CY.app.renderFamily) { try { CY.app.renderFamily(); } catch (e) { /* noop */ } }
         await this.refreshStorage();
         if (CY.settings && CY.settings.refresh) { try { CY.settings.refresh(); } catch (e) { /* noop */ } }
-        U.toast('똑같은 사진 ' + removed + '장을 정리했어요' + (freed ? ' · ' + U.fmtBytes(freed) + ' 절약' : ''), 'good');
+        U.toast('중복 사진 ' + removed + '장을 정리했어요 (로컬 중복 ' + localCount + '장 + 기존 사진과 겹침 ' + serverCount + '장)' + (freed ? ' · ' + U.fmtBytes(freed) + ' 절약' : ''), 'good');
       } catch (e) {
         console.warn('중복 정리 실패', e);
         U.toast('중복 사진을 확인하는 중 문제가 생겼어요.', 'bad');
@@ -883,6 +999,8 @@
       const p = state.visible[state.lbIndex];
       if (!p) return;
       const token = p.id;
+      el.lbNum.textContent = p.num || '';
+      el.lbNum.dataset.id = p.id;
       el.lbImage.src = p.src;
       if (isPlaceholder(p.src)) {
         this.ensureFull(p).then(url => {
@@ -907,6 +1025,7 @@
       el.lbDelete.dataset.id = p.id;
       el.lbDownload.dataset.id = p.id;
       el.lbEdit.open = false;
+      this.layoutLbImage();
     },
     saveLightbox() {
       const p = state.visible[state.lbIndex];
@@ -962,6 +1081,181 @@
         fetch(p.src).then(r => r.blob()).then(b => U.download(b, (p.name || p.id) + '.jpg'))
           .catch(() => U.toast('내려받기에 실패했어요.', 'bad'));
       }
+    },
+
+    /* ───────── 사진 번호 · 회전 (라이트박스) ───────── */
+    layoutLbImage() {
+      const p = state.visible[state.lbIndex];
+      const img = el.lbImage;
+      if (!p || !img) return;
+      const wrap = document.getElementById('lbImgWrap');
+      const ang = this.angleOf(p);
+      const quarter = (ang % 180) !== 0;
+      const nw = (p.w && p.h) ? p.w : (img.naturalWidth || 1000);
+      const nh = (p.w && p.h) ? p.h : (img.naturalHeight || 1000);
+      const stage = el.lightbox.querySelector('.lb-stage');
+      if (!stage) return;
+      const cs = getComputedStyle(stage);
+      const availW = Math.max(120, stage.clientWidth - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0));
+      const mobile = window.matchMedia('(max-width: 760px)').matches;
+      const availH = Math.max(120, mobile ? window.innerHeight * 0.46 : window.innerHeight - 130);
+      const dispW = quarter ? nh : nw;
+      const dispH = quarter ? nw : nh;
+      const scale = Math.min(1, availW / dispW, availH / dispH);
+      const lw = Math.max(1, Math.round(nw * scale));
+      const lh = Math.max(1, Math.round(nh * scale));
+      const vw = Math.max(1, Math.round(dispW * scale));
+      const vh = Math.max(1, Math.round(dispH * scale));
+      if (wrap) {
+        /* 회전 후 차지하는 자리(가로↔세로 바뀐 크기)를 래퍼가 차지해 무대 밖으로 넘치지 않게 */
+        wrap.style.width = vw + 'px';
+        wrap.style.height = vh + 'px';
+        img.style.position = 'absolute';
+        img.style.left = '50%';
+        img.style.top = '50%';
+        img.style.width = lw + 'px';
+        img.style.height = lh + 'px';
+        img.style.maxWidth = 'none';
+        img.style.maxHeight = 'none';
+        img.style.transform = 'translate(-50%, -50%) rotate(' + ang + 'deg)';
+      } else {
+        img.style.width = lw + 'px';
+        img.style.height = lh + 'px';
+        img.style.maxWidth = 'none';
+        img.style.maxHeight = 'none';
+        img.style.transform = ang ? 'rotate(' + ang + 'deg)' : '';
+      }
+      img.dataset.rot = String(ang);
+    },
+
+    async rotateCurrent(dir) {
+      const p = state.visible[state.lbIndex];
+      if (!p) return;
+      if (p.builtin) {
+        const cur = this.angleOf(p);
+        const next = ((cur + dir * 90) % 360 + 360) % 360;
+        CY.meta.setRotation(p.id, next);
+        p.rot = next;
+        this.layoutLbImage();
+        /* 카드 썸네일에도 즉시 반영 */
+        Array.prototype.forEach.call(el.photoGrid.querySelectorAll('.photo-card'), card => {
+          if (card.dataset.id !== p.id) return;
+          const im = card.querySelector('.photo-thumb img');
+          if (im) im.style.setProperty('--rot', next + 'deg');
+        });
+        U.toast((p.num || '사진') + '을(를) ' + (dir > 0 ? '오른쪽' : '왼쪽') + '으로 90° 돌렸어요' + (next ? '' : ' (원래 방향)'), 'good');
+      } else {
+        await this.rotateUpload(p, dir);
+      }
+    },
+
+    async rotateUpload(p, dir) {
+      if (state.rotating) return;
+      state.rotating = true;
+      const btnL = el.lbRotL, btnR = el.lbRotR;
+      if (btnL) btnL.disabled = true;
+      if (btnR) btnR.disabled = true;
+      try {
+        const item = await CY.store.get('photos', p.id);
+        if (!item || !item.blob) { U.toast('이 사진의 파일을 찾을 수 없어요.', 'bad'); return; }
+        const out = await this.rotateBlob90(item.blob, dir);
+        item.blob = out.blob;
+        item.thumb = out.thumb;
+        item.w = out.w; item.h = out.h;
+        try { item.hash = await hashBlob(item.blob); } catch (e) { /* noop */ }
+        await CY.store.put('photos', item);
+        const k = state.uploads.findIndex(x => x.id === p.id);
+        if (k >= 0) state.uploads[k] = item;
+        if (state.urlCache[p.id]) {
+          try {
+            URL.revokeObjectURL(state.urlCache[p.id].src);
+            URL.revokeObjectURL(state.urlCache[p.id].thumb);
+          } catch (e) { /* noop */ }
+          delete state.urlCache[p.id];
+        }
+        this.rebuild();
+        this.render(false);
+        const idx = state.visible.findIndex(x => x.id === p.id);
+        if (idx >= 0) { state.lbIndex = idx; this.paintLightbox(); }
+        U.toast((p.num || '사진') + '을(를) ' + (dir > 0 ? '오른쪽' : '왼쪽') + '으로 90° 돌려 저장했어요.', 'good');
+      } catch (e) {
+        console.warn('사진 회전 저장 실패', e);
+        U.toast('사진을 돌리는 중 문제가 생겼어요.', 'bad');
+      } finally {
+        state.rotating = false;
+        if (btnL) btnL.disabled = false;
+        if (btnR) btnR.disabled = false;
+      }
+    },
+
+    /* Blob을 실제로 90° 회전해 새 Blob + 썸네일 + 바뀐 w/h 반환 (IndexedDB 저장용) */
+    async rotateBlob90(blob, dir) {
+      const bmp = await this.decodeImage(blob);
+      const sw = bmp.width, sh = bmp.height;
+      const c = document.createElement('canvas');
+      c.width = sh; c.height = sw;
+      const ctx = c.getContext('2d');
+      ctx.save();
+      if (dir > 0) { ctx.translate(sh, 0); ctx.rotate(Math.PI / 2); }
+      else { ctx.translate(0, sw); ctx.rotate(-Math.PI / 2); }
+      if (bmp.draw) bmp.draw(ctx, sw, sh); else ctx.drawImage(bmp, 0, 0, sw, sh);
+      ctx.restore();
+      if (bmp.close) bmp.close();
+      const outBlob = await new Promise(res => c.toBlob(res, 'image/jpeg', 0.92));
+      if (!outBlob) throw new Error('이미지를 저장할 수 없음');
+      const tScale = Math.min(1, 520 / Math.max(c.width, c.height));
+      const tw = Math.max(1, Math.round(c.width * tScale)), th = Math.max(1, Math.round(c.height * tScale));
+      const tc = document.createElement('canvas'); tc.width = tw; tc.height = th;
+      tc.getContext('2d').drawImage(c, 0, 0, tw, th);
+      const thumb = await new Promise(res => tc.toBlob(res, 'image/jpeg', 0.78));
+      return { blob: outBlob, thumb: thumb || outBlob, w: c.width, h: c.height };
+    },
+
+    /* ───────── 64bit dHash(9×8 흑백) : 4방향(0·90·180·270°) ───────── */
+    dhashHexFromCanvas(ctx) {
+      const data = ctx.getImageData(0, 0, 9, 8).data;
+      const gray = new Float32Array(72);
+      for (let i = 0; i < 72; i++) gray[i] = 0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2];
+      let hi = 0, lo = 0, n = 0;
+      for (let y = 0; y < 8; y++) {
+        for (let x = 0; x < 8; x++) {
+          const bit = gray[y * 9 + x + 1] > gray[y * 9 + x] ? 1 : 0;
+          if (n < 32) hi = ((hi << 1) | bit) >>> 0;
+          else lo = ((lo << 1) | bit) >>> 0;
+          n++;
+        }
+      }
+      return hi.toString(16).padStart(8, '0') + lo.toString(16).padStart(8, '0');
+    },
+    async dhash4(blob) {
+      const out = [];
+      const bmp = await this.decodeImage(blob);
+      try {
+        const angles = [0, 90, 180, 270];
+        for (let k = 0; k < angles.length; k++) {
+          const deg = angles[k];
+          /* 72×64(=9×8의 8배) 중간 캔버스에 회전해 그린 뒤 9×8로 줄여 해상도가 달라도 흔들리지 않게 */
+          const ic = document.createElement('canvas');
+          ic.width = 72; ic.height = 64;
+          const ix = ic.getContext('2d');
+          ix.imageSmoothingEnabled = true; ix.imageSmoothingQuality = 'high';
+          ix.save();
+          if (deg === 90) { ix.translate(72, 0); ix.rotate(Math.PI / 2); }
+          else if (deg === 180) { ix.translate(72, 64); ix.rotate(Math.PI); }
+          else if (deg === 270) { ix.translate(0, 64); ix.rotate(-Math.PI / 2); }
+          const iw = (deg === 90 || deg === 270) ? 64 : 72;
+          const ih = (deg === 90 || deg === 270) ? 72 : 64;
+          if (bmp.draw) bmp.draw(ix, iw, ih); else ix.drawImage(bmp, 0, 0, iw, ih);
+          ix.restore();
+          const c = document.createElement('canvas');
+          c.width = 9; c.height = 8;
+          const ctx = c.getContext('2d', { willReadFrequently: true });
+          ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(ic, 0, 0, 9, 8);
+          out.push(this.dhashHexFromCanvas(ctx));
+        }
+      } finally { if (bmp.close) bmp.close(); }
+      return out;
     },
 
     /* ───────── 전자 액자 ───────── */

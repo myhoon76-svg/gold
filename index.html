@@ -190,7 +190,7 @@
             <button class="btn ghost" id="slideshowBtn" type="button">🖼 전자 액자</button>
             <button class="btn primary" id="uploadPhotoBtn" type="button">＋ 사진 올리기</button>
             <button class="btn ghost sm" id="uploadFolderBtn" type="button" title="폴더를 통째로 골라 안의 사진만 한꺼번에 담기">📁 폴더 올리기</button>
-            <button class="btn ghost sm" id="dedupeBtn" type="button" title="똑같은 사진을 찾아 한 장씩만 남기고 정리">🧹 중복 정리</button>
+            <button class="btn ghost sm" id="dedupeBtn" type="button" title="로컬 NEW 사진끼리·기존 사진 3,180장과 겹치는 사진을 찾아 한 장씩만 남기고 정리">🧹 중복 정리</button>
             <input id="photoInput" type="file" accept="image/*,.jpg,.jpeg,.png,.webp,.gif,.heic,.heif,.bmp,.avif" multiple hidden />
             <input id="folderInput" type="file" webkitdirectory directory multiple hidden />
           </div>
@@ -282,6 +282,7 @@
                 <p>보관함에서 영상을 고르면<br />편집실이 열립니다.</p>
               </div>
               <span class="stage-badge" id="stageBadge">PREVIEW</span>
+              <span class="stage-num" id="stageNum" hidden>#V001</span>
               <div class="stage-sub" id="stageSubtitleTop"></div>
               <div class="stage-sub bottom" id="stageSubtitleBottom"></div>
             </div>
@@ -512,13 +513,14 @@
     <div class="lb-stage">
       <button class="lb-nav prev" id="lbPrev" type="button" aria-label="이전 사진">‹</button>
       <figure class="lb-figure">
-        <img id="lbImage" alt="" />
+        <div class="lb-imgwrap" id="lbImgWrap"><img id="lbImage" alt="" /></div>
         <figcaption id="lbCaption"></figcaption>
       </figure>
       <button class="lb-nav next" id="lbNext" type="button" aria-label="다음 사진">›</button>
     </div>
     <div class="lb-panel">
       <div class="lb-meta">
+        <div class="lb-num" id="lbNum" aria-label="사진 번호"></div>
         <div class="lb-date" id="lbDate"></div>
         <h3 id="lbMemo">메모</h3>
         <div class="lb-tags" id="lbTags"></div>
@@ -526,6 +528,10 @@
         <div class="lb-actions">
           <button class="btn ghost" id="lbDownload" type="button">⬇ 원본 내려받기</button>
           <button class="btn ghost danger" id="lbDelete" type="button" hidden>삭제</button>
+        </div>
+        <div class="lb-rotate" role="group" aria-label="사진 회전">
+          <button class="btn ghost" id="lbRotL" type="button" title="시계 반대 방향으로 90° 회전" aria-label="왼쪽으로 90도 회전">↺ 왼쪽 90°</button>
+          <button class="btn ghost" id="lbRotR" type="button" title="시계 방향으로 90° 회전" aria-label="오른쪽으로 90도 회전">↻ 오른쪽 90°</button>
         </div>
       </div>
       <details class="lb-edit" id="lbEdit">
@@ -650,6 +656,7 @@
 </div>
 
 <script src="js/data.js"></script>
+<script src="js/photo-hashes.js"></script>
 <script src="js/store.js"></script>
 <script src="js/vault.js"></script>
 <script src="js/lock.js"></script>
