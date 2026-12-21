@@ -133,6 +133,7 @@
       if (tab === 'settings' && CY.settings) CY.settings.refresh();
       if (tab === 'guest' && CY.guest) CY.guest.render();
       if (tab === 'photo' && CY.photos) CY.photos.render();
+      if (CY.photos && CY.photos.updateScrubber) CY.photos.updateScrubber();
     },
     initialTab() {
       const t = location.hash.replace('#', '');

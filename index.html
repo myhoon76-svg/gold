@@ -227,6 +227,9 @@
           </div>
         </div>
 
+        <div class="photo-prev" id="photoPrevWrap" hidden>
+          <button class="btn ghost" id="photoPrev" type="button">▲ 이전 사진 60장 보기</button>
+        </div>
         <div class="photo-grid" id="photoGrid"></div>
         <div class="photo-more" id="photoMoreWrap" hidden>
           <button class="btn ghost" id="photoMore" type="button">더 보기</button>
@@ -510,6 +513,18 @@
     <p><b>NADIA의 보물창고</b> · 가족의 장면을 모으는 작은 서랍</p>
     <p class="tiny">© 2011–2026 · made with dot grid, orange, and love</p>
   </footer>
+</div>
+
+<!-- ───────── 사진첩 오른쪽 세로 빠른 이동 바 (사진이 60장을 넘을 때만 표시) ───────── -->
+<div class="photo-scrubber" id="photoScrubber" hidden>
+  <div class="ps-track" id="psTrack" role="slider" tabindex="0" aria-label="사진 위치 빠른 이동" aria-orientation="vertical" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-valuetext="">
+    <span class="ps-rail" aria-hidden="true"></span>
+    <span class="ps-fill" id="psFill" aria-hidden="true"></span>
+    <span class="ps-arrow ps-arrow-top" aria-hidden="true">▲</span>
+    <span class="ps-arrow ps-arrow-bottom" aria-hidden="true">▼</span>
+    <span class="ps-thumb" id="psThumb" aria-hidden="true"><i></i></span>
+  </div>
+  <div class="ps-tip" id="psTip" role="status" aria-live="polite" hidden></div>
 </div>
 
 <!-- ───────── 라이트박스 ───────── -->

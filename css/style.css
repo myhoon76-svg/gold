@@ -453,6 +453,59 @@ a{color:var(--orange-deep)}
 .photo-more{display:flex;justify-content:center;margin:18px 0 4px}
 .photo-more[hidden]{display:none}
 .photo-more .btn{min-width:200px;font-size:13px;padding:10px 22px;border-radius:999px}
+.photo-prev{display:flex;justify-content:center;margin:0 0 14px}
+.photo-prev[hidden]{display:none}
+.photo-prev .btn{min-width:200px;font-size:13px;padding:10px 22px;border-radius:999px}
+
+/* 오른쪽 세로 빠른 이동 스크러버 (끌어서 원하는 위치로 바로 이동) */
+.photo-scrubber{
+  position:fixed;right:12px;top:50%;transform:translateY(-50%);
+  width:44px;height:min(54vh,460px);min-height:220px;z-index:60;
+  touch-action:none;user-select:none;-webkit-user-select:none;
+}
+.photo-scrubber[hidden]{display:none}
+html.cy-locked .photo-scrubber{display:none}
+.ps-track{position:absolute;inset:0;cursor:pointer;touch-action:none;outline:none}
+.ps-track:focus-visible{outline:2px solid var(--orange);outline-offset:2px;border-radius:999px}
+.ps-rail{position:absolute;left:50%;top:0;bottom:0;width:7px;transform:translateX(-50%);border-radius:999px;background:rgba(29,53,87,.16);border:1px solid rgba(29,53,87,.22);box-shadow:0 1px 0 rgba(255,255,255,.75), 0 2px 6px rgba(29,53,87,.12)}
+.ps-fill{position:absolute;left:50%;top:0;width:7px;height:0;transform:translateX(-50%);border-radius:999px;background:linear-gradient(180deg,#ffb08a,var(--orange));border:1px solid rgba(228,85,26,.55);border-bottom:0;pointer-events:none}
+.ps-arrow{position:absolute;left:50%;transform:translateX(-50%);font-size:8px;line-height:1;color:var(--muted);pointer-events:none}
+.ps-arrow-top{top:-14px}
+.ps-arrow-bottom{bottom:-14px}
+.ps-thumb{
+  position:absolute;left:50%;top:0;width:20px;height:34px;transform:translateX(-50%);
+  border-radius:999px;background:linear-gradient(180deg,#ff8a52,var(--orange));
+  border:2px solid #fff;box-shadow:0 2px 7px rgba(29,53,87,.32), 0 0 0 1px rgba(228,85,26,.55);
+  cursor:grab;transition:box-shadow .15s;
+}
+.ps-thumb i{position:absolute;left:50%;top:50%;width:2px;height:12px;transform:translate(-50%,-50%);border-radius:2px;background:rgba(255,255,255,.85);box-shadow:4px 0 0 rgba(255,255,255,.85), -4px 0 0 rgba(255,255,255,.85);opacity:.9}
+.photo-scrubber:hover .ps-thumb,.photo-scrubber.is-dragging .ps-thumb{box-shadow:0 3px 10px rgba(29,53,87,.4), 0 0 0 3px rgba(255,107,43,.22)}
+.photo-scrubber.is-dragging .ps-thumb{cursor:grabbing;transform:translateX(-50%) scale(1.12)}
+.photo-scrubber.is-dragging .ps-thumb i{opacity:1}
+.ps-tip{
+  position:absolute;right:calc(100% + 8px);top:0;transform:translateY(-50%);
+  white-space:nowrap;background:var(--ink);color:#fff;font-family:var(--mono);
+  font-size:11.5px;font-weight:600;letter-spacing:.01em;line-height:1.2;
+  padding:6px 10px;border-radius:8px;box-shadow:0 6px 16px rgba(29,53,87,.3);
+  pointer-events:none;z-index:3;
+}
+.ps-tip[hidden]{display:none}
+.ps-tip::after{content:"";position:absolute;right:-4px;top:50%;width:8px;height:8px;background:var(--ink);transform:translateY(-50%) rotate(45deg);border-radius:1px}
+/* 스크러버가 보일 때 좁은 화면에서는 오른쪽에 자리를 비워 카드와 겹치지 않게 */
+@media (max-width:1291px){
+  html.has-photo-scrubber body{padding-right:64px}
+}
+@media (max-width:980px){
+  html.has-photo-scrubber body{padding-right:52px}
+  .photo-scrubber{right:6px;width:40px;height:min(46vh,360px);min-height:180px}
+  .ps-thumb{width:18px;height:30px}
+}
+@media (max-width:720px){
+  html.has-photo-scrubber body{padding-right:40px}
+  .photo-scrubber{right:2px;width:36px;height:min(44vh,320px);min-height:170px}
+  .ps-tip{right:calc(100% + 4px);font-size:11px;padding:5px 8px}
+  .photo-prev .btn,.photo-more .btn{min-width:170px;font-size:12px;padding:9px 16px}
+}
 @media (prefers-reduced-motion:reduce){.photo-thumb img.is-pending{animation:none}}
 .photo-card:hover .photo-thumb img{transform:rotate(var(--rot,0deg)) scale(1.04)}
 .photo-card .ph-tape{
@@ -899,7 +952,7 @@ a{color:var(--orange-deep)}
   .mood-btn{font-size:12px;padding:3px 4px}
 }
 @media (max-width:420px){
-  .photo-grid{grid-template-columns:repeat(2,1fr)}
+  .photo-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   .brand-mark{width:36px;height:36px;font-size:19px}
   .tab-label{display:none}
   .tab{padding:8px 12px;gap:0}

@@ -167,8 +167,10 @@
     filters: { family: 'all', theme: 'all', year: 'all', sort: 'new', q: '' },
     visible: [],
     shown: PAGE_SIZE,
+    startIdx: 0,
     lbIndex: -1,
-    frame: { timer: null, index: 0, playing: true, interval: 5, clockTimer: null }
+    frame: { timer: null, index: 0, playing: true, interval: 5, clockTimer: null },
+    scrub: { dragging: false, page: 0, tipTimer: null, raf: 0, io: null }
   };
 
   const el = {};
@@ -180,6 +182,7 @@
       ['photoGrid', 'photoCount', 'familyChips', 'themeChips', 'yearSelect', 'sortSelect', 'photoSearch',
         'photoEmpty', 'photoInput', 'uploadPhotoBtn', 'uploadFolderBtn', 'dedupeBtn', 'folderInput', 'photoDropOverlay', 'slideshowBtn', 'photoReset',
         'photoMore', 'photoMoreWrap',
+        'photoPrevWrap', 'photoPrev', 'photoScrubber', 'psTrack', 'psFill', 'psThumb', 'psTip',
         'photoStorageBadge', 'photoStorageUsed', 'photoStorageQuota', 'photoStorageBar', 'photoStorageSub',
         'lightbox', 'lbImage', 'lbCaption', 'lbDate', 'lbMemo', 'lbTags', 'lbPrev', 'lbNext', 'lbClose',
         'lbNum', 'lbRotL', 'lbRotR',
@@ -193,6 +196,7 @@
       this.bind();
       await this.load();
       await this.refreshStorage();
+      requestAnimationFrame(() => this.syncScrubberToScroll());
 
       state.frame.interval = CY.meta.get('slideInterval') || 5;
       document.querySelectorAll('.f-int').forEach(b => {
@@ -339,10 +343,8 @@
         el.photoSearch.value = ''; el.yearSelect.value = 'all'; el.sortSelect.value = 'new';
         this.updateChips(); this.render();
       });
-      if (el.photoMore) el.photoMore.addEventListener('click', () => {
-        state.shown += PAGE_SIZE;
-        this.render(false);
-      });
+      if (el.photoMore) el.photoMore.addEventListener('click', () => this.loadMore());
+      if (el.photoPrev) el.photoPrev.addEventListener('click', () => this.prevPage());
 
       el.uploadPhotoBtn.addEventListener('click', () => el.photoInput.click());
       el.photoInput.addEventListener('change', () => {
@@ -384,13 +386,17 @@
       if (el.lbRotL) el.lbRotL.addEventListener('click', () => this.rotateCurrent(-1));
       if (el.lbRotR) el.lbRotR.addEventListener('click', () => this.rotateCurrent(1));
       if (el.lbImage) el.lbImage.addEventListener('load', () => { if (!el.lightbox.hidden) this.layoutLbImage(); });
-      window.addEventListener('resize', U.debounce(() => { if (!el.lightbox.hidden) this.layoutLbImage(); }, 120));
+      window.addEventListener('resize', U.debounce(() => { if (!el.lightbox.hidden) this.layoutLbImage(); if (el.photoScrubber && !el.photoScrubber.hidden) this.syncScrubberToScroll(); }, 120));
       el.lbFrame.addEventListener('click', () => {
         const p = state.visible[state.lbIndex];
         if (!p) return;
         this.closeLightbox();
         this.openFrame(p.id);
       });
+
+      /* 오른쪽 세로 빠른 이동 스크러버 + 자동 이어보기 */
+      this.bindScrubber();
+      this.bindAutoMore();
 
       /* 전자 액자 */
       el.slideshowBtn.addEventListener('click', () => this.openFrame());
@@ -448,14 +454,19 @@
     },
 
     render(resetPaging) {
-      if (resetPaging !== false) state.shown = PAGE_SIZE;
+      if (resetPaging !== false) { state.shown = PAGE_SIZE; state.startIdx = 0; }
       state.visible = this.filtered();
       const list = state.visible;
       /* 보던 페이지 유지: 사진을 지워 전체 페이지 수가 줄었을 때만 마지막 페이지 안으로 보정 */
       const totalPages = Math.ceil(list.length / PAGE_SIZE);
       if (state.shown > totalPages * PAGE_SIZE) state.shown = totalPages * PAGE_SIZE;
       if (state.shown < PAGE_SIZE) state.shown = PAGE_SIZE;
+      /* 스크러버로 이동한 창 시작 위치(startIdx)도 같은 범위 안으로 보정 */
+      if (state.startIdx < 0) state.startIdx = 0;
+      if (state.startIdx > state.shown - PAGE_SIZE) state.startIdx = Math.max(0, state.shown - PAGE_SIZE);
+      if (list.length && state.startIdx >= list.length) state.startIdx = Math.max(0, (Math.max(1, totalPages) - 1) * PAGE_SIZE);
       const shown = Math.min(state.shown, list.length);
+      const from = Math.min(state.startIdx, shown);
       el.photoCount.textContent = list.length + '장';
       el.photoEmpty.hidden = list.length > 0;
 
@@ -466,7 +477,7 @@
         countByYear = {};
         list.forEach(x => { const y = (x.date || '').slice(0, 4); countByYear[y] = (countByYear[y] || 0) + 1; });
       }
-      for (let i = 0; i < shown; i++) {
+      for (let i = from; i < shown; i++) {
         const p = list[i];
         if (state.filters.sort === 'year') {
           const y = (p.date || '').slice(0, 4);
@@ -483,6 +494,8 @@
       });
       this.hydrateThumbs(el.photoGrid.querySelectorAll('img[data-thumb-path]'));
 
+      if (el.photoPrevWrap) el.photoPrevWrap.hidden = state.startIdx <= 0;
+
       if (el.photoMoreWrap && el.photoMore) {
         const remain = list.length - shown;
         el.photoMoreWrap.hidden = remain <= 0;
@@ -498,6 +511,247 @@
       el.yearSelect.innerHTML = '<option value="all">전체 연도</option>' +
         years.map(y => '<option value="' + y + '">' + y + '년</option>').join('');
       el.yearSelect.value = years.includes(prev) ? prev : 'all';
+
+      this.updateScrubber();
+    },
+
+    /* ───────── 더 보기 · 이전 사진 · 빠른 이동 스크러버 · 자동 이어보기 ───────── */
+    loadMore() {
+      const list = state.visible;
+      const cur = Math.min(state.shown, list.length);
+      if (cur >= list.length) return false;
+      state.shown += PAGE_SIZE;
+      this.render(false);
+      /* 이어 붙인 뒤에는 지금 보고 있는 위치를 손잡이에 반영 */
+      this.syncScrubberToScroll();
+      return true;
+    },
+
+    /* ▲ 이전 사진 60장 보기: 창을 위로 60장 옮겨 보여 줍니다 */
+    prevPage() {
+      if (state.startIdx <= 0) return;
+      state.startIdx = Math.max(0, state.startIdx - PAGE_SIZE);
+      state.shown = state.startIdx + PAGE_SIZE;
+      this.render(false);
+      this.scrollToGridTop();
+    },
+
+    /* 스크러버로 선택한 60장 블록으로 바로 이동 */
+    jumpToPage(page) {
+      const list = state.visible;
+      if (!list.length) return;
+      const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+      const p = Math.min(totalPages - 1, Math.max(0, page));
+      state.startIdx = p * PAGE_SIZE;
+      state.shown = Math.min(totalPages * PAGE_SIZE, state.startIdx + PAGE_SIZE);
+      this.render(false);
+      this.scrollToGridTop();
+    },
+
+    scrollToGridTop() {
+      const target = (el.photoPrevWrap && !el.photoPrevWrap.hidden) ? el.photoPrevWrap : el.photoGrid;
+      if (!target) return;
+      const top = Math.max(0, target.getBoundingClientRect().top + window.scrollY - 12);
+      try { window.scrollTo({ top, behavior: 'auto' }); } catch (e) { window.scrollTo(0, top); }
+      this.syncScrubberToScroll();
+    },
+
+    /* 사진이 60장을 넘고 사진첩 탭·잠금 해제 상태일 때만 오른쪽 스크러버 표시 */
+    updateScrubber() {
+      const bar = el.photoScrubber;
+      if (!bar) return;
+      const list = state.visible;
+      const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+      const locked = !!(CY.lock && CY.lock.isUnlocked && !CY.lock.isUnlocked());
+      const onPhotoTab = !CY.app || !CY.app.currentTab || CY.app.currentTab === 'photo';
+      const show = !locked && onPhotoTab && list.length > PAGE_SIZE && totalPages > 1;
+      bar.hidden = !show;
+      document.documentElement.classList.toggle('has-photo-scrubber', show);
+      if (!show) return;
+      const cur = Math.min(totalPages - 1, Math.max(0, Math.floor(state.startIdx / PAGE_SIZE)));
+      if (el.psTrack) {
+        el.psTrack.setAttribute('aria-valuemax', String(totalPages - 1));
+        el.psTrack.setAttribute('aria-valuenow', String(cur));
+        el.psTrack.setAttribute('aria-valuetext', this.pageLabel(cur));
+      }
+      if (!state.scrub.dragging) this.paintScrubber(cur);
+    },
+
+    /* 스크러버 위치의 사진 번호 · 연.월 (예: #1580 · 2013.08) */
+    pageLabel(page) {
+      const list = state.visible;
+      const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+      const p = Math.min(totalPages - 1, Math.max(0, page));
+      const it = list[Math.min(list.length - 1, p * PAGE_SIZE)];
+      if (!it) return '';
+      const ym = (it.date || '').slice(0, 7).replace('-', '.');
+      return (it.num || '') + (ym ? ' · ' + ym : '');
+    },
+
+    paintScrubber(page) {
+      const list = state.visible;
+      const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+      const p = Math.min(totalPages - 1, Math.max(0, page));
+      const ratio = totalPages > 1 ? p / (totalPages - 1) : 0;
+      const trackH = el.psTrack ? el.psTrack.clientHeight : 0;
+      const thumbH = el.psThumb ? el.psThumb.offsetHeight : 0;
+      const y = ratio * Math.max(0, trackH - thumbH);
+      if (el.psThumb) el.psThumb.style.top = y + 'px';
+      if (el.psFill) el.psFill.style.height = (y + thumbH / 2) + 'px';
+      if (el.psTip) {
+        el.psTip.textContent = this.pageLabel(p);
+        el.psTip.style.top = (y + thumbH / 2) + 'px';
+      }
+      if (el.psTrack) {
+        el.psTrack.setAttribute('aria-valuenow', String(p));
+        el.psTrack.setAttribute('aria-valuetext', this.pageLabel(p));
+      }
+    },
+
+    pageFromPointer(clientY) {
+      const totalPages = Math.max(1, Math.ceil(state.visible.length / PAGE_SIZE));
+      const r = el.psTrack.getBoundingClientRect();
+      const thumbH = el.psThumb ? el.psThumb.offsetHeight : 0;
+      const span = Math.max(1, r.height - thumbH);
+      const y = Math.min(span, Math.max(0, clientY - r.top - thumbH / 2));
+      return Math.round((y / span) * (totalPages - 1));
+    },
+
+    showScrubTip(on) {
+      if (el.psTip) el.psTip.hidden = !on;
+    },
+
+    hideScrubTipSoon(delay) {
+      const s = state.scrub;
+      clearTimeout(s.tipTimer);
+      s.tipTimer = setTimeout(() => this.showScrubTip(false), delay || 700);
+    },
+
+    bindScrubber() {
+      const track = el.psTrack;
+      const bar = el.photoScrubber;
+      if (!track || !bar) return;
+      const s = state.scrub;
+      const start = (e) => {
+        if (bar.hidden) return;
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        e.preventDefault();
+        clearTimeout(s.tipTimer);
+        s.dragging = true;
+        s.page = this.pageFromPointer(e.clientY);
+        bar.classList.add('is-dragging');
+        this.showScrubTip(true);
+        this.paintScrubber(s.page);
+        try { track.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
+        try { track.focus({ preventScroll: true }); } catch (err) { /* noop */ }
+      };
+      const move = (e) => {
+        if (!s.dragging) return;
+        e.preventDefault();
+        const p = this.pageFromPointer(e.clientY);
+        if (p !== s.page) s.page = p;
+        this.paintScrubber(s.page);
+      };
+      const end = (e) => {
+        if (!s.dragging) return;
+        s.dragging = false;
+        bar.classList.remove('is-dragging');
+        try { if (track.hasPointerCapture && track.hasPointerCapture(e.pointerId)) track.releasePointerCapture(e.pointerId); } catch (err) { /* noop */ }
+        this.hideScrubTipSoon();
+        this.jumpToPage(s.page);
+      };
+      track.addEventListener('pointerdown', start);
+      track.addEventListener('pointermove', move);
+      track.addEventListener('pointerup', end);
+      track.addEventListener('pointercancel', end);
+      track.addEventListener('keydown', (e) => {
+        if (bar.hidden) return;
+        const totalPages = Math.max(1, Math.ceil(state.visible.length / PAGE_SIZE));
+        const cur = Math.min(totalPages - 1, Math.max(0, Math.floor(state.startIdx / PAGE_SIZE)));
+        let next = null;
+        if (e.key === 'ArrowDown' || e.key === 'ArrowRight') next = cur + 1;
+        else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') next = cur - 1;
+        else if (e.key === 'PageDown') next = cur + 5;
+        else if (e.key === 'PageUp') next = cur - 5;
+        else if (e.key === 'Home') next = 0;
+        else if (e.key === 'End') next = totalPages - 1;
+        if (next == null) return;
+        e.preventDefault();
+        next = Math.min(totalPages - 1, Math.max(0, next));
+        s.page = next;
+        clearTimeout(s.tipTimer);
+        this.showScrubTip(true);
+        this.paintScrubber(next);
+        this.hideScrubTipSoon(900);
+        this.jumpToPage(next);
+      });
+    },
+
+    /* 지금 화면 위쪽에 보이는 사진이 몇 번째 블록인지 (스크롤에 따라 손잡이가 따라 내려감) */
+    currentScrollPage() {
+      const list = state.visible;
+      const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+      if (!el.photoGrid) return 0;
+      const cards = el.photoGrid.querySelectorAll('.photo-card');
+      if (!cards.length) return 0;
+      const gridTop = el.photoGrid.getBoundingClientRect().top + window.scrollY;
+      const probe = window.scrollY + Math.min(window.innerHeight * 0.35, 320);
+      let idx = state.startIdx;
+      if (probe > gridTop) {
+        let lo = 0, hi = cards.length - 1, found = cards.length - 1;
+        while (lo <= hi) {
+          const mid = (lo + hi) >> 1;
+          const r = cards[mid].getBoundingClientRect();
+          if (r.bottom <= probe) lo = mid + 1;
+          else { found = mid; hi = mid - 1; }
+        }
+        idx = state.startIdx + found;
+      }
+      return Math.min(totalPages - 1, Math.max(0, Math.floor(idx / PAGE_SIZE)));
+    },
+
+    syncScrubberToScroll() {
+      if (!el.photoScrubber || el.photoScrubber.hidden || state.scrub.dragging) return;
+      this.paintScrubber(this.currentScrollPage());
+    },
+
+    onScrubScroll() {
+      const s = state.scrub;
+      if (s.raf) return;
+      s.raf = requestAnimationFrame(() => {
+        s.raf = 0;
+        this.syncScrubberToScroll();
+        this.autoMoreCheck();
+      });
+    },
+
+    /* 그리드 맨 아래 근처에 닿으면 다음 60장 자동으로 이어 불러오기
+       (IntersectionObserver + 스크롤 이벤트 보정 — 한 번에 맨 아래로 건너뛰어도 빠지지 않게) */
+    autoMoreCheck() {
+      const wrap = el.photoMoreWrap;
+      if (!wrap || wrap.hidden) return false;
+      if (CY.lock && CY.lock.isUnlocked && !CY.lock.isUnlocked()) return false;
+      if (CY.app && CY.app.currentTab && CY.app.currentTab !== 'photo') return false;
+      const lb = document.getElementById('lightbox');
+      if (lb && !lb.hidden) return false;
+      const now = Date.now();
+      if (state.scrub.lastAuto && now - state.scrub.lastAuto < 320) return false;
+      const r = wrap.getBoundingClientRect();
+      if (r.top > window.innerHeight + 320) return false;
+      state.scrub.lastAuto = now;
+      this.loadMore();
+      return true;
+    },
+    bindAutoMore() {
+      const wrap = el.photoMoreWrap;
+      if (!wrap) return;
+      if ('IntersectionObserver' in window) {
+        state.scrub.io = new IntersectionObserver((entries) => {
+          entries.forEach(en => { if (en.isIntersecting) this.autoMoreCheck(); });
+        }, { root: null, rootMargin: '0px 0px 320px 0px', threshold: 0 });
+        state.scrub.io.observe(wrap);
+      }
+      window.addEventListener('scroll', () => { this.onScrubScroll(); }, { passive: true });
     },
 
     /* 썸네일 지연 복호화: 화면에 그려진 카드의 썸네일만 차례로 풀어서 채웁니다 */
