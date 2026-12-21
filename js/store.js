@@ -18,16 +18,28 @@
     esc(s) {
       return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     },
-    /* 가족 이름 앞 띠 아이콘 (표시 전용 — 내부 데이터·태그·저장 키는 이름 그대로 유지) */
+    /* 가족 이름 표시: 앞 띠 아이콘 + 이름 + 뒤 숫자 (표시 전용 — 내부 데이터·태그·저장 키는 이름 그대로 유지) */
     FAMILY_ICON: { '명훈': '🐲', '민정': '🐴', '재현': '🐑', '동현': '🐷', '주현': '🐰' },
+    FAMILY_NO: { '명훈': '0830', '민정': '1430', '재현': '0215', '동현': '0815', '주현': '0448' },
+    /* 정면 얼굴 인라인 SVG — 유니코드에 용·말·양의 정면 얼굴 이모지가 없어(🐲·🐴·🐑은 측면/전신) HTML 표시에서만
+       명훈(용)·민정(말)·재현(양)은 정면 얼굴 SVG로 그립니다. 텍스트 표시(famLabel)는 🐲🐴🐑 유지 (동현 🐷 · 주현 🐰는 정면 이모지 그대로) */
+    FAMILY_SVG: {
+      '명훈': '<svg class="fam-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 6.9C7.4 6.4 6.1 5.1 5.7 3.1c1.6.2 3.1 1.2 4.2 2.8z" fill="#f6cf6f" stroke="#dba844" stroke-width=".5" stroke-linejoin="round"/><path d="M15 6.9c1.6-.5 2.9-1.8 3.3-3.8-1.6.2-3.1 1.2-4.2 2.8z" fill="#f6cf6f" stroke="#dba844" stroke-width=".5" stroke-linejoin="round"/><path d="M5.6 11.3 2.5 10.5l2 2.9z" fill="#2f9a72"/><path d="M18.4 11.3l3.1-.8-2 2.9z" fill="#2f9a72"/><ellipse cx="12" cy="12.9" rx="6.9" ry="6.4" fill="#45b583"/><path d="M10.9 6.7 12 5.2l1.1 1.5z" fill="#2f9a72"/><circle cx="9.1" cy="11.6" r="1.8" fill="#fff"/><circle cx="14.9" cy="11.6" r="1.8" fill="#fff"/><circle cx="9.35" cy="11.8" r=".95" fill="#1f2d2a"/><circle cx="14.65" cy="11.8" r=".95" fill="#1f2d2a"/><circle cx="9.05" cy="11.5" r=".32" fill="#fff"/><circle cx="14.35" cy="11.5" r=".32" fill="#fff"/><circle cx="7.5" cy="14.1" r="1.05" fill="#ff9e8f" opacity=".5"/><circle cx="16.5" cy="14.1" r="1.05" fill="#ff9e8f" opacity=".5"/><ellipse cx="12" cy="16.4" rx="4.1" ry="2.85" fill="#d9f0ab"/><circle cx="10.9" cy="15.6" r=".5" fill="#2a6a52"/><circle cx="13.1" cy="15.6" r=".5" fill="#2a6a52"/><path d="M10.5 17.3c.7.8 2.3.8 3 0" stroke="#2a6a52" stroke-width=".8" fill="none" stroke-linecap="round"/><path d="M8.1 16.3C6.3 16.5 4.9 15.9 3.9 14.7" stroke="#eac25a" stroke-width=".95" fill="none" stroke-linecap="round"/><path d="M15.9 16.3c1.8.2 3.2-.4 4.2-1.6" stroke="#eac25a" stroke-width=".95" fill="none" stroke-linecap="round"/></svg>',
+      '민정': '<svg class="fam-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="5.9" r="2.5" fill="#6b4a2f"/><circle cx="9.6" cy="6.6" r="2" fill="#6b4a2f"/><circle cx="14.4" cy="6.6" r="2" fill="#6b4a2f"/><ellipse cx="5.9" cy="10.8" rx="1.5" ry="3.1" fill="#6b4a2f" transform="rotate(14 5.9 10.8)"/><ellipse cx="18.1" cy="10.8" rx="1.5" ry="3.1" fill="#6b4a2f" transform="rotate(-14 18.1 10.8)"/><path d="M7.2 7.4C6.3 5.4 6.5 3.7 7.4 3.2c1.1.6 1.9 1.9 2.2 3.7z" fill="#9a6641"/><path d="M16.8 7.4c.9-2 .7-3.7-.2-4.2-1.1.6-1.9 1.9-2.2 3.7z" fill="#9a6641"/><ellipse cx="7.8" cy="5.3" rx=".6" ry="1.25" fill="#e3ac93" transform="rotate(-14 7.8 5.3)"/><ellipse cx="16.2" cy="5.3" rx="1.25" ry=".6" fill="#e3ac93" transform="rotate(14 16.2 5.3)"/><ellipse cx="12" cy="13.7" rx="5.7" ry="6.6" fill="#b98055"/><path d="M12 7.5c1.1 1.9 1.5 4.3 1.3 6.6-.15 1.2-.5 2-1.3 2.5-.8-.5-1.15-1.3-1.3-2.5-.2-2.3.2-4.7 1.3-6.6z" fill="#f8e6cf"/><circle cx="9.05" cy="12.3" r="1.2" fill="#2a1f18"/><circle cx="14.95" cy="12.3" r="1.2" fill="#2a1f18"/><circle cx="8.7" cy="11.95" r=".38" fill="#fff"/><circle cx="14.6" cy="11.95" r=".38" fill="#fff"/><circle cx="7.4" cy="15" r="1" fill="#ff9e8f" opacity=".42"/><circle cx="16.6" cy="15" r="1" fill="#ff9e8f" opacity=".42"/><ellipse cx="12" cy="18.5" rx="3.9" ry="2.15" fill="#f5dcc3"/><circle cx="10.55" cy="18.25" r=".55" fill="#7a4a2e"/><circle cx="13.45" cy="18.25" r=".55" fill="#7a4a2e"/><path d="M12 19.3v.45M12 19.75c-.6.5-1.4.5-1.8.1M12 19.75c.6.5 1.4.5 1.8.1" stroke="#7a4a2e" stroke-width=".75" fill="none" stroke-linecap="round"/></svg>',
+      '재현': '<svg class="fam-svg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="#d8c3a9"><circle cx="7.2" cy="7.6" r="3.8"/><circle cx="12" cy="5.6" r="4.1"/><circle cx="16.8" cy="7.6" r="3.8"/><circle cx="5.6" cy="10.9" r="3.2"/><circle cx="18.4" cy="10.9" r="3.2"/></g><g fill="#fffdf6"><circle cx="7.2" cy="7.6" r="3.25"/><circle cx="12" cy="5.6" r="3.55"/><circle cx="16.8" cy="7.6" r="3.25"/><circle cx="5.6" cy="10.9" r="2.65"/><circle cx="18.4" cy="10.9" r="2.65"/></g><ellipse cx="4.5" cy="12.4" rx="2.3" ry="1.45" fill="#ecc0a4" transform="rotate(-24 4.5 12.4)"/><ellipse cx="19.5" cy="12.4" rx="2.3" ry="1.45" fill="#ecc0a4" transform="rotate(24 19.5 12.4)"/><ellipse cx="12" cy="14" rx="6" ry="6.3" fill="#f4d2b8" stroke="#d6a98e" stroke-width=".8"/><circle cx="9.6" cy="13.3" r="1.15" fill="#2a2622"/><circle cx="14.4" cy="13.3" r="1.15" fill="#2a2622"/><circle cx="9.25" cy="12.95" r=".35" fill="#fff"/><circle cx="14.05" cy="12.95" r=".35" fill="#fff"/><ellipse cx="12" cy="15.8" rx="1.65" ry="1.15" fill="#e58c8c"/><path d="M12 16.95v.75M12 17.7c-.55.7-1.35.8-1.9.35M12 17.7c.55.7 1.35.8 1.9.35" stroke="#8a5a4a" stroke-width=".85" fill="none" stroke-linecap="round"/><circle cx="8.2" cy="15.6" r="1" fill="#f2a39c" opacity=".5"/><circle cx="15.8" cy="15.6" r="1" fill="#f2a39c" opacity=".5"/></svg>'
+    },
     famIcon(name) { return U.FAMILY_ICON[name] || ''; },
+    famSVG(name) { return U.FAMILY_SVG[name] || ''; },
+    famNo(name) { return U.FAMILY_NO[name] || ''; },
     famLabel(name) {
-      const ic = U.FAMILY_ICON[name];
-      return ic ? ic + ' ' + name : String(name == null ? '' : name);
+      const ic = U.FAMILY_ICON[name], no = U.FAMILY_NO[name];
+      return (ic ? ic + ' ' : '') + String(name == null ? '' : name) + (no ? '(' + no + ')' : '');
     },
     famHTML(name) {
-      const ic = U.FAMILY_ICON[name];
-      return (ic ? '<span class="fam-ico" aria-hidden="true">' + ic + '</span> ' : '') + U.esc(name == null ? '' : name);
+      const ic = U.FAMILY_ICON[name], svg = U.FAMILY_SVG[name], no = U.FAMILY_NO[name];
+      const mark = svg || ic;
+      return (mark ? '<span class="fam-ico' + (svg ? ' fam-ico-svg' : '') + '" aria-hidden="true">' + mark + '</span> ' : '') +
+        U.esc(name == null ? '' : name) + (no ? '<span class="fam-no">(' + no + ')</span>' : '');
     },
     pad(n) { return String(n).padStart(2, '0'); },
     todayISO() {

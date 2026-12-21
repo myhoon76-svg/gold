@@ -235,6 +235,13 @@ a{color:var(--orange-deep)}
 .fam-name{font-size:12.5px;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* 가족 이름 앞 띠 아이콘 */
 .fam-ico{display:inline-block;line-height:1;font-size:1.15em;vertical-align:-1px;margin-right:1px}
+.fam-ico-svg{display:inline-block;line-height:1;vertical-align:-1px}
+.fam-svg{display:block;width:1.05em;height:1.05em;position:relative;top:.2em}
+.fam-name .fam-svg{top:.23em}
+.chip .fam-svg,.lb-tags .fam-svg,.check-row .fam-svg{top:.19em}
+.ph-badge.fam .fam-svg{top:.14em}
+.frame-tag .fam-svg{top:.16em}
+.fam-no{font-family:var(--mono);font-size:.88em;letter-spacing:-.02em;opacity:.82;margin-left:1px}
 .fam-name .fam-ico{font-size:14px;vertical-align:-1.5px;margin-right:2px}
 .chip .fam-ico{font-size:12px;vertical-align:-1px}
 .ph-badge.fam .fam-ico{font-size:10px;vertical-align:-1px}
@@ -692,8 +699,10 @@ a{color:var(--orange-deep)}
 .lb-date{font-family:var(--mono);font-size:10px;letter-spacing:.08em;color:var(--orange-deep)}
 .lb-meta h3{margin:4px 0 8px;font-size:14px;line-height:1.45;word-break:keep-all}
 .lb-tags{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:12px}
-.lb-tags span{font-size:9.5px;background:var(--orange-mist);color:var(--orange-deep);border-radius:4px;padding:2px 6px}
-.lb-tags span.theme{background:#eaf2f2;color:#20766c}
+.lb-tags > span{display:inline-flex;align-items:center;font-size:9.5px;background:var(--orange-mist);color:var(--orange-deep);border-radius:4px;padding:2px 6px}
+.lb-tags > span .fam-ico{vertical-align:0}
+.lb-tags > span .fam-svg{top:0}
+.lb-tags > span.theme{background:#eaf2f2;color:#20766c}
 .lb-frame-btn{width:100%;justify-content:center;font-size:11px;padding:7px 10px}
 .lb-actions{display:flex;gap:5px;flex-wrap:wrap;margin-top:7px}
 .lb-actions .btn{flex:1;justify-content:center;font-size:10.5px;padding:6px 8px}
@@ -851,6 +860,8 @@ a{color:var(--orange-deep)}
   .side-block.jukebox{order:4;margin-bottom:14px}
   .side-block.cy40{order:5;margin-bottom:14px}
   .family-list{display:grid;grid-template-columns:1fr 1fr;gap:1px}
+  .family-item{gap:6px}
+  .family-list .fam-badge{display:none}
   .pixel-room{display:none}
   .lightbox{padding:10px}
   .lb-shell{grid-template-columns:1fr;max-height:calc(100vh - 20px)}

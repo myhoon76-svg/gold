@@ -1329,7 +1329,7 @@
       el.frameDate.textContent = U.fmtDateLong(p.date);
       el.frameMemo.textContent = p.memo || '';
       const tags = (p.tags || []).concat(p.themes || []);
-      el.frameTag.textContent = tags.map(t => U.famLabel(t)).join(' · ') || '보물창고';
+      el.frameTag.innerHTML = tags.map(t => U.famHTML(t)).join(' · ') || '보물창고';
       el.frameIndex.textContent = (state.frame.index % list.length + 1) + ' / ' + list.length;
     },
     frameStep(dir, manual) {

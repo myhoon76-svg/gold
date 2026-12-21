@@ -87,7 +87,7 @@
         li.innerHTML =
           '<span class="g-face">' + U.esc(initial) + '</span>' +
           '<div class="g-body">' +
-          '  <div class="g-head"><span class="g-name">' + U.esc(U.famLabel(g.name)) + '</span>' +
+          '  <div class="g-head"><span class="g-name">' + U.famHTML(g.name) + '</span>' +
           '    <span class="g-mood">' + U.esc(g.mood || '') + '</span>' +
           '    <span class="g-date">' + U.relDate(g.created) + '</span></div>' +
           '  <p class="g-text">' + U.esc(g.text) + '</p>' +
