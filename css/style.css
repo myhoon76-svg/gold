@@ -223,15 +223,6 @@ a{color:var(--orange-deep)}
 }
 .family-item:hover{background:#fff;box-shadow:var(--shadow-sm)}
 .family-item.is-on{background:var(--orange-mist);box-shadow:0 0 0 1px #ffc7a9 inset}
-.fam-face{
-  width:26px;height:26px;border-radius:8px;flex:0 0 auto;display:grid;place-items:center;
-  font-size:11px;font-weight:700;color:#fff;background:var(--ink);border:1px solid rgba(29,53,87,.2);
-}
-.family-item:nth-child(1) .fam-face{background:#ff6b2b}
-.family-item:nth-child(2) .fam-face{background:#e0568a}
-.family-item:nth-child(3) .fam-face{background:#2a9d8f}
-.family-item:nth-child(4) .fam-face{background:#3d6fb4}
-.family-item:nth-child(5) .fam-face{background:#8a6bbf}
 .fam-name{font-size:12.5px;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* 가족 이름 앞 띠 아이콘 */
 .fam-ico{display:inline-block;line-height:1;font-size:1.15em;vertical-align:-1px;margin-right:1px}

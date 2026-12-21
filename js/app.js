@@ -175,7 +175,6 @@
       ul.innerHTML = D.family.map(name => {
         const count = items.filter(p => (p.tags || []).includes(name)).length;
         return '<li><button type="button" class="family-item" data-name="' + U.esc(name) + '">' +
-          '<span class="fam-face" aria-hidden="true">' + U.esc(name.slice(0, 1)) + '</span>' +
           '<span class="fam-name">' + U.famHTML(name) + '</span>' +
           '<span class="fam-badge">일촌</span>' +
           '<span class="fam-count">' + count + '장</span>' +
