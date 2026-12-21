@@ -15,7 +15,8 @@
   const Settings = {
     async init() {
       ['storageList', 'storageMeter', 'storageNote', 'exportMedia', 'exportBtn', 'exportStatus',
-        'importInput', 'importStatus', 'optAutoplay', 'optSlide', 'optSlideOut', 'resetBtn'
+        'importInput', 'importStatus', 'optAutoplay', 'optSlide', 'optSlideOut', 'resetBtn',
+        'restoreHiddenBtn', 'hiddenPhotosNote'
       ].forEach(id => { el[id] = document.getElementById(id); });
 
       el.exportBtn.addEventListener('click', () => this.exportAll());
@@ -37,6 +38,7 @@
         }
       });
       el.resetBtn.addEventListener('click', () => this.reset());
+      if (el.restoreHiddenBtn) el.restoreHiddenBtn.addEventListener('click', () => this.restoreHidden());
 
       await this.refresh();
       if (navigator.storage && navigator.storage.addEventListener) {
@@ -72,6 +74,18 @@
       el.storageMeter.style.width = (quota ? Math.max(1.5, pct) : 8) + '%';
       const photosCount = (est.stores && est.stores.photos ? est.stores.photos.count : 0);
       const videosCount = (est.stores && est.stores.videos ? est.stores.videos.count : 0);
+      /* 라이트박스에서 가린 서버 기본 사진 수 — 복구 버튼과 안내 */
+      const hiddenN = (CY.meta && CY.meta.hiddenBuiltinCount) ? CY.meta.hiddenBuiltinCount() : 0;
+      if (el.restoreHiddenBtn) {
+        el.restoreHiddenBtn.textContent = '가린 기본 사진 ' + hiddenN + '장 모두 복구';
+        el.restoreHiddenBtn.disabled = hiddenN === 0;
+      }
+      if (el.hiddenPhotosNote) {
+        el.hiddenPhotosNote.textContent = hiddenN
+          ? '가린 기본 사진 ' + hiddenN + '장이 사진첩·검색·전자 액자에서 빠져 있어요. 가린 사진 ID는 백업 JSON에도 함께 담습니다.'
+          : '가린 기본 사진이 없어요.';
+      }
+
       el.storageNote.innerHTML = Store.mode === 'idb'
         ? 'IndexedDB 사용 중 · 전체 ' + U.fmtBytes(usage) + (quota ? ' / ' + U.fmtBytes(quota) + ' (' + pct.toFixed(1) + '%)' : '') +
           '<br />사진 ' + photosCount + '장, 영상 ' + videosCount + '개를 포함해 ' + est.totalItems + '개 항목.'
@@ -198,6 +212,8 @@
         }
         CY.meta.restore(data.meta);
         await this.reloadModules();
+        if (CY.app && CY.app.renderFamily) { try { CY.app.renderFamily(); } catch (e) { /* noop */ } }
+        if (CY.lock && CY.lock.updateStats) { try { CY.lock.updateStats(); } catch (e) { /* noop */ } }
         el.importStatus.textContent = '복원 완료 · ' + new Date().toLocaleTimeString('ko-KR');
         U.toast('백업을 복원했어요.', 'good');
         this.refresh();
@@ -215,6 +231,19 @@
       if (CY.guest) { await CY.guest.load(); CY.guest.render(); }
       if (CY.bgm) { CY.bgm.setUserTracks((await Store.all('music')).sort((a, b) => a.created - b.created)); }
       if (CY.video && CY.video.renderPresets) await CY.video.renderPresets();
+    },
+
+    /* 라이트박스에서 가린 서버 기본 사진을 모두 사진첩으로 되돌리기 */
+    async restoreHidden() {
+      const n = (CY.meta && CY.meta.hiddenBuiltinCount) ? CY.meta.hiddenBuiltinCount() : 0;
+      if (!n) { U.toast('복구할 가린 기본 사진이 없어요.'); return; }
+      if (!confirm('가린 기본 사진 ' + n + '장을 모두 사진첩으로 되돌릴까요?')) return;
+      const restored = CY.meta.restoreBuiltin();
+      if (CY.photos) { try { await CY.photos.load(); } catch (e) { console.warn('사진첩 갱신 실패', e); } }
+      if (CY.app && CY.app.renderFamily) { try { CY.app.renderFamily(); } catch (e) { /* noop */ } }
+      if (CY.lock && CY.lock.updateStats) { try { CY.lock.updateStats(); } catch (e) { /* noop */ } }
+      await this.refresh();
+      U.toast('가린 기본 사진 ' + restored + '장을 모두 복구했어요.', 'good');
     },
 
     async reset() {

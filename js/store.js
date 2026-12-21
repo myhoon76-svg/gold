@@ -326,6 +326,7 @@
   const LS_MOOD = 'cy_moods_v1';
   const LS_VISIT = 'cy_visit_v1';
   const LS_ROT = 'cy_photo_rot_v1';
+  const LS_DEL = 'cy_deleted_builtin_v1';
 
   const defaults = {
     intro: '가족의 사진과 마음을 모아 두는 작은 서랍.',
@@ -376,6 +377,27 @@
       return a;
     },
 
+    /* 라이트박스에서 '가린' 서버 기본 사진 ID 목록 — 사진 파일은 서버에 두고 이 브라우저에서만 숨김 */
+    deletedBuiltin: (function () {
+      const raw = readJSON(LS_DEL, []);
+      return Array.isArray(raw) ? raw.filter(x => typeof x === 'string' && x) : [];
+    })(),
+    isBuiltinHidden(id) { return this.deletedBuiltin.indexOf(id) !== -1; },
+    hiddenBuiltinCount() { return this.deletedBuiltin.length; },
+    hideBuiltin(id) {
+      if (!id || this.deletedBuiltin.indexOf(id) !== -1) return false;
+      this.deletedBuiltin.push(id);
+      writeJSON(LS_DEL, this.deletedBuiltin);
+      return true;
+    },
+    restoreBuiltin() {
+      const n = this.deletedBuiltin.length;
+      if (!n) return 0;
+      this.deletedBuiltin = [];
+      writeJSON(LS_DEL, this.deletedBuiltin);
+      return n;
+    },
+
     moods: readJSON(LS_MOOD, {}),
     setMood(key, dateISO) {
       const d = dateISO || U.todayISO();
@@ -395,7 +417,7 @@
 
     reset() {
       try {
-        [LS_KEY, LS_OVR, LS_MOOD, LS_VISIT, LS_ROT].forEach(k => localStorage.removeItem(k));
+        [LS_KEY, LS_OVR, LS_MOOD, LS_VISIT, LS_ROT, LS_DEL].forEach(k => localStorage.removeItem(k));
         STORES.forEach(n => localStorage.removeItem('cy_mem_' + n));
       } catch (e) { /* noop */ }
     },
@@ -405,6 +427,7 @@
         overrides: this.overrides,
         moods: this.moods,
         rotations: this.rotations,
+        deletedBuiltin: this.deletedBuiltin.slice(),
         visits: this.visits
       };
     },
@@ -414,6 +437,10 @@
       if (obj.overrides) { this.overrides = obj.overrides; writeJSON(LS_OVR, this.overrides); }
       if (obj.moods) { this.moods = obj.moods; writeJSON(LS_MOOD, this.moods); }
       if (obj.rotations) { this.rotations = obj.rotations; writeJSON(LS_ROT, this.rotations); }
+      if (obj.deletedBuiltin) {
+        this.deletedBuiltin = Array.isArray(obj.deletedBuiltin) ? obj.deletedBuiltin.filter(x => typeof x === 'string' && x) : [];
+        writeJSON(LS_DEL, this.deletedBuiltin);
+      }
       if (obj.visits) { writeJSON(LS_VISIT, obj.visits); }
     }
   };

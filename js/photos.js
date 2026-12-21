@@ -1,6 +1,6 @@
 /* =========================================================
    photos.js — 사진첩 · 라이트박스 · 전자 액자
-   기본 34장 + 내가 올린 사진(IndexedDB)
+   기본 사진(서버) + 내가 올린 사진(IndexedDB)
    ========================================================= */
 (function () {
   'use strict';
@@ -237,7 +237,9 @@
 
     rebuild() {
       const ovr = CY.meta.overrides || {};
-      const builtin = D.photos.map((p, idx) => {
+      /* 라이트박스에서 '가린' 서버 기본 사진은 목록·장수·일촌·검색·전자 액자에서 제외 */
+      const hiddenBuiltin = (CY.meta && CY.meta.isBuiltinHidden) ? (id) => CY.meta.isBuiltinHidden(id) : () => false;
+      const builtin = D.photos.filter(p => !hiddenBuiltin(p.id)).map((p, idx) => {
         const o = ovr[p.id] || {};
         return Object.assign({}, p, {
           memo: o.memo != null ? o.memo : p.memo,
@@ -684,7 +686,7 @@
       U.toast(msg, fail ? 'bad' : 'good');
     },
 
-    /* ───────── 🧹 중복 사진 정리 (SHA-256 완전 동일 + dHash 4방향 근접 + 기존 3,180장 대조) ───────── */
+    /* ───────── 🧹 중복 사진 정리 (SHA-256 완전 동일 + dHash 4방향 근접 + 기존 3,179장 대조) ───────── */
     async cleanDuplicates() {
       if (state.saving) { U.toast('사진을 담고 있어요. 진행률이 끝날 때까지 잠시만 기다려 주세요.'); return; }
       if (state.deduping) return;
@@ -799,7 +801,7 @@
         }
         const msg = '중복 사진 ' + total + '장을 찾았어요.\n' +
           '· 로컬 NEW끼리 겹침: ' + localCount + '장\n' +
-          '· 기존 사진 3,180장과 겹침: ' + serverCount + '장\n한 장씩만 남기고 지울까요?';
+          '· 기존 사진 3,179장과 겹침: ' + serverCount + '장\n한 장씩만 남기고 지울까요?';
         if (!confirm(msg)) return;
         let removed = 0, freed = 0;
         const victims = exactVictims.concat(nearVictims, serverVictims.map(li => li.item));
@@ -1026,8 +1028,13 @@
         '<label><input type="checkbox" value="' + U.esc(n) + '"' + ((p.tags || []).includes(n) ? ' checked' : '') + ' />' + U.esc(n) + '</label>').join('');
       el.lbThemeSelect.innerHTML = '<option value="">선택 없음</option>' +
         D.themes.map(t => '<option value="' + U.esc(t) + '"' + ((p.themes || []).includes(t) ? ' selected' : '') + '>' + U.esc(t) + '</option>').join('');
-      el.lbDelete.hidden = p.builtin;
+      /* 이제 서버 기본 사진에도 삭제 버튼을 표시합니다(기본 사진은 서버 파일을 두고 이 브라우저에서만 가림) */
+      el.lbDelete.hidden = false;
       el.lbDelete.dataset.id = p.id;
+      el.lbDelete.dataset.builtin = p.builtin ? '1' : '0';
+      el.lbDelete.title = p.builtin
+        ? '이 사진을 이 브라우저 사진첩에서 가리기 (서버 사진은 그대로 · 설정에서 모두 복구)'
+        : '이 사진을 사진첩에서 지우기 (되돌릴 수 없음)';
       el.lbDownload.dataset.id = p.id;
       el.lbEdit.open = false;
       this.layoutLbImage();
@@ -1052,7 +1059,8 @@
     },
     async deleteCurrent() {
       const p = state.visible[state.lbIndex];
-      if (!p || p.builtin) return;
+      if (!p) return;
+      if (p.builtin) { this.hideBuiltinCurrent(p); return; }
       if (!confirm('이 사진을 사진첩에서 지울까요? 되돌릴 수 없습니다.')) return;
       await CY.store.del('photos', p.id);
       CY.meta.clearOverride(p.id);
@@ -1069,6 +1077,22 @@
       if (!state.visible.length) this.closeLightbox();
       else { state.lbIndex = Math.min(state.lbIndex, state.visible.length - 1); this.paintLightbox(); }
       U.toast('사진을 지웠어요.');
+    },
+    /* 서버 기본 사진: 파일은 서버에 그대로 두고 이 브라우저에서만 가림
+       — 목록·전체 장수·일촌 카운트·검색·전자 액자에서 즉시 제외, 설정 탭에서 모두 복구 */
+    hideBuiltinCurrent(p) {
+      if (!p || !p.builtin) return;
+      if (!confirm('이 사진을 사진첩에서 가릴까요?\n서버 사진은 그대로 두고 이 브라우저에서만 안 보이게 하며, [백업·설정] 탭에서 모두 복구할 수 있어요.')) return;
+      if (!CY.meta.hideBuiltin(p.id)) return;
+      /* 가린 뒤에도 보던 페이지를 그대로 유지 (페이지 수가 줄었을 때만 render 안에서 보정) */
+      this.rebuild(); this.render(false);
+      if (CY.app && CY.app.renderFamily) { try { CY.app.renderFamily(); } catch (e) { /* noop */ } }
+      if (CY.lock && CY.lock.updateStats) { try { CY.lock.updateStats(); } catch (e) { /* noop */ } }
+      if (CY.settings && CY.settings.refresh) { try { CY.settings.refresh(); } catch (e) { /* noop */ } }
+      /* 다음 사진으로 이동 (마지막 사진이었으면 이전 사진으로 보정) */
+      if (!state.visible.length) this.closeLightbox();
+      else { state.lbIndex = Math.min(state.lbIndex, state.visible.length - 1); this.paintLightbox(); }
+      U.toast('사진을 가렸어요. 설정에서 복구할 수 있어요.');
     },
     closeLightbox() {
       el.lightbox.hidden = true;
