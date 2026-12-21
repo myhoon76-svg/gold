@@ -437,7 +437,7 @@
         meta.className = 'v-meta';
         const noteParts = [];
         if (v.category) noteParts.push(v.category);
-        if (Array.isArray(v.tags) && v.tags.length) noteParts.push.apply(noteParts, v.tags);
+        if (Array.isArray(v.tags) && v.tags.length) noteParts.push.apply(noteParts, v.tags.map(t => U.famLabel(t)));
         if (v.memo) noteParts.push(v.memo);
         const note = noteParts.join(' · ');
         meta.innerHTML = '<span class="v-name">' + U.esc(v.name) + '</span>' +

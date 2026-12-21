@@ -16,7 +16,7 @@
       ['guestForm', 'guestNameSelect', 'guestNameInput', 'guestMoodPicker', 'guestText',
         'guestChars', 'guestList', 'guestCount', 'guestEmpty'].forEach(id => { el[id] = document.getElementById(id); });
 
-      el.guestNameSelect.innerHTML = D.family.map(n => '<option value="' + U.esc(n) + '">' + U.esc(n) + '</option>').join('') +
+      el.guestNameSelect.innerHTML = D.family.map(n => '<option value="' + U.esc(n) + '">' + U.esc(U.famLabel(n)) + '</option>').join('') +
         '<option value="__custom">직접 입력</option>';
       el.guestNameSelect.value = D.family[0];
 
@@ -87,7 +87,7 @@
         li.innerHTML =
           '<span class="g-face">' + U.esc(initial) + '</span>' +
           '<div class="g-body">' +
-          '  <div class="g-head"><span class="g-name">' + U.esc(g.name) + '</span>' +
+          '  <div class="g-head"><span class="g-name">' + U.esc(U.famLabel(g.name)) + '</span>' +
           '    <span class="g-mood">' + U.esc(g.mood || '') + '</span>' +
           '    <span class="g-date">' + U.relDate(g.created) + '</span></div>' +
           '  <p class="g-text">' + U.esc(g.text) + '</p>' +

@@ -233,6 +233,12 @@ a{color:var(--orange-deep)}
 .family-item:nth-child(4) .fam-face{background:#3d6fb4}
 .family-item:nth-child(5) .fam-face{background:#8a6bbf}
 .fam-name{font-size:12.5px;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 가족 이름 앞 띠 아이콘 */
+.fam-ico{display:inline-block;line-height:1;font-size:1.15em;vertical-align:-1px;margin-right:1px}
+.fam-name .fam-ico{font-size:14px;vertical-align:-1.5px;margin-right:2px}
+.chip .fam-ico{font-size:12px;vertical-align:-1px}
+.ph-badge.fam .fam-ico{font-size:10px;vertical-align:-1px}
+.lb-tags .fam-ico,.check-row .fam-ico{font-size:12px;vertical-align:-1px}
 .fam-count{font-family:var(--mono);font-size:9.5px;color:var(--muted);flex:0 0 auto}
 .fam-badge{
   font-family:var(--mono);font-size:8px;letter-spacing:.06em;color:var(--orange-deep);

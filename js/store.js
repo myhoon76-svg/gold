@@ -18,6 +18,17 @@
     esc(s) {
       return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     },
+    /* 가족 이름 앞 띠 아이콘 (표시 전용 — 내부 데이터·태그·저장 키는 이름 그대로 유지) */
+    FAMILY_ICON: { '명훈': '🐲', '민정': '🐴', '재현': '🐑', '동현': '🐷', '주현': '🐰' },
+    famIcon(name) { return U.FAMILY_ICON[name] || ''; },
+    famLabel(name) {
+      const ic = U.FAMILY_ICON[name];
+      return ic ? ic + ' ' + name : String(name == null ? '' : name);
+    },
+    famHTML(name) {
+      const ic = U.FAMILY_ICON[name];
+      return (ic ? '<span class="fam-ico" aria-hidden="true">' + ic + '</span> ' : '') + U.esc(name == null ? '' : name);
+    },
     pad(n) { return String(n).padStart(2, '0'); },
     todayISO() {
       const d = new Date();

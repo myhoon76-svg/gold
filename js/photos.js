@@ -285,10 +285,10 @@
     buildChips() {
       const fam = el.familyChips;
       fam.innerHTML = '';
-      const mk = (value, label) => {
+      const mk = (value, label, html) => {
         const b = document.createElement('button');
         b.type = 'button'; b.className = 'chip'; b.dataset.value = value;
-        b.textContent = label;
+        if (html) b.innerHTML = html; else b.textContent = label;
         b.addEventListener('click', () => {
           state.filters.family = value;
           this.updateChips(); this.render();
@@ -296,7 +296,7 @@
         return b;
       };
       fam.appendChild(mk('all', '전체'));
-      D.family.forEach(n => fam.appendChild(mk(n, n)));
+      D.family.forEach(n => fam.appendChild(mk(n, U.famLabel(n), U.famHTML(n))));
 
       const th = el.themeChips;
       th.innerHTML = '';
@@ -523,7 +523,7 @@
     },
 
     cardHTML(p) {
-      const tags = (p.tags || []).slice(0, 3).map(t => '<span class="ph-badge">' + U.esc(t) + '</span>').join('');
+      const tags = (p.tags || []).slice(0, 3).map(t => '<span class="ph-badge fam">' + U.famHTML(t) + '</span>').join('');
       const themes = (p.themes || []).slice(0, 2).map(t => '<span class="ph-badge theme">' + U.esc(t) + '</span>').join('');
       const isNew = !p.builtin ? '<span class="ph-badge new">NEW</span>' : '';
       const pending = isPlaceholder(p.thumb);
@@ -565,7 +565,7 @@
         '  <fieldset style="border:1px dashed var(--line-2);border-radius:8px;padding:7px 9px;margin:0">' +
         '    <legend style="font-size:10px;color:var(--muted);padding:0 3px">가족 (여러 명 선택 가능)</legend>' +
         '    <div class="check-row" id="upFamily">' + D.family.map(n =>
-          '<label><input type="checkbox" value="' + U.esc(n) + '" />' + U.esc(n) + '</label>').join('') + '</div>' +
+          '<label><input type="checkbox" value="' + U.esc(n) + '" />' + U.famHTML(n) + '</label>').join('') + '</div>' +
         '  </fieldset>' +
         '  <label>종류<select id="upTheme"><option value="">선택 없음</option>' +
         D.themes.map(t => '<option value="' + U.esc(t) + '">' + U.esc(t) + '</option>').join('') + '</select></label>' +
@@ -1019,13 +1019,13 @@
       el.lbCaption.textContent = (state.lbIndex + 1) + ' / ' + state.visible.length;
       el.lbDate.textContent = U.fmtDateLong(p.date) + (p.builtin ? ' · 보물창고' : ' · 내가 올림');
       el.lbMemo.textContent = p.memo || '메모를 남겨 보세요';
-      el.lbTags.innerHTML = (p.tags || []).map(t => '<span>' + U.esc(t) + '</span>').join('') +
+      el.lbTags.innerHTML = (p.tags || []).map(t => '<span>' + U.famHTML(t) + '</span>').join('') +
         (p.themes || []).map(t => '<span class="theme">' + U.esc(t) + '</span>').join('');
 
       el.lbDateInput.value = p.date || '';
       el.lbMemoInput.value = p.memo || '';
       el.lbFamilyChecks.innerHTML = D.family.map(n =>
-        '<label><input type="checkbox" value="' + U.esc(n) + '"' + ((p.tags || []).includes(n) ? ' checked' : '') + ' />' + U.esc(n) + '</label>').join('');
+        '<label><input type="checkbox" value="' + U.esc(n) + '"' + ((p.tags || []).includes(n) ? ' checked' : '') + ' />' + U.famHTML(n) + '</label>').join('');
       el.lbThemeSelect.innerHTML = '<option value="">선택 없음</option>' +
         D.themes.map(t => '<option value="' + U.esc(t) + '"' + ((p.themes || []).includes(t) ? ' selected' : '') + '>' + U.esc(t) + '</option>').join('');
       /* 이제 서버 기본 사진에도 삭제 버튼을 표시합니다(기본 사진은 서버 파일을 두고 이 브라우저에서만 가림) */
@@ -1329,7 +1329,7 @@
       el.frameDate.textContent = U.fmtDateLong(p.date);
       el.frameMemo.textContent = p.memo || '';
       const tags = (p.tags || []).concat(p.themes || []);
-      el.frameTag.textContent = tags.join(' · ') || '보물창고';
+      el.frameTag.textContent = tags.map(t => U.famLabel(t)).join(' · ') || '보물창고';
       el.frameIndex.textContent = (state.frame.index % list.length + 1) + ' / ' + list.length;
     },
     frameStep(dir, manual) {
