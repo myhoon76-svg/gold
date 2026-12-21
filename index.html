@@ -305,24 +305,28 @@
             </div>
           </div>
 
-          <div class="editor-card" id="editorCard">
+                    <div class="editor-card" id="editorCard">
             <div class="stage">
               <canvas id="editorCanvas" width="960" height="540" aria-label="영상 미리보기"></canvas>
               <div class="stage-empty" id="stageEmpty">
                 <span aria-hidden="true">🎬</span>
-                <p>보관함에서 영상을 고르면<br />편집실이 열립니다.</p>
+                <p>보관함에서 영상을 고르면<br />무대에 올라옵니다.</p>
               </div>
               <span class="stage-badge" id="stageBadge">PREVIEW</span>
               <span class="stage-num" id="stageNum" hidden>#V001</span>
               <div class="stage-sub" id="stageSubtitleTop"></div>
               <div class="stage-sub bottom" id="stageSubtitleBottom"></div>
+              <div class="stage-place-hint" id="stagePlaceHint" hidden>📍 강조할 위치를 영상 화면에서 클릭(탭)하세요</div>
             </div>
 
-            <!-- 구간 재생: 영상 바로 아래 타임라인 바 + 원클릭 A·B 버튼 -->
+            <!-- 구간 재생: 영상 바로 아래 타임라인 바 + 원클릭 A·B 버튼 (+ 편집 스튜디오 열기) -->
             <div class="clip-bar" id="clipBar" aria-label="구간 재생">
               <div class="clip-head">
                 <span class="clip-title">🎯 구간 재생 <small>영상에서 바로 A ~ B 반복</small></span>
-                <b class="clip-range-label" id="clipRangeLabel">0:00 ~ 0:00</b>
+                <span class="clip-head-right">
+                  <b class="clip-range-label" id="clipRangeLabel">0:00 ~ 0:00</b>
+                  <button class="editor-toggle" id="editorToggle" type="button" aria-expanded="false" aria-controls="editorStudio" title="자르기·BGM·강조·효과·삽입 편집 도구를 펼치거나 접습니다">✂️ 영상 편집 열기</button>
+                </span>
               </div>
               <div class="clip-track is-disabled" id="clipTrack" role="slider" tabindex="0" aria-label="재생 위치 이동 · 구간 재생" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
                 <span class="clip-rail" aria-hidden="true"></span>
@@ -341,81 +345,228 @@
               </div>
             </div>
 
-            <div class="editor-controls">
-              <div class="ctrl">
-                <div class="ctrl-head"><span>✂ 구간 자르기</span><b id="trimLabel">0:00 – 0:00</b></div>
-                <div class="trim-row">
-                  <label class="sr-only" for="trimStart">시작</label>
-                  <input id="trimStart" type="range" min="0" max="100" step="0.1" value="0" />
-                  <label class="sr-only" for="trimEnd">끝</label>
-                  <input id="trimEnd" type="range" min="0" max="100" step="0.1" value="100" />
+            <!-- ✂️ 편집 스튜디오 (기본 숨김 · ✂️ 영상 편집 열기로 펼침) -->
+            <div class="editor-studio" id="editorStudio" hidden>
+              <div class="editor-controls">
+                <div class="fx-tabs" id="fxTabs" role="tablist" aria-label="편집 도구">
+                  <button class="fx-tab is-on" type="button" role="tab" data-fx-tab="trim" aria-selected="true">✂ 자르기·빼기</button>
+                  <button class="fx-tab" type="button" role="tab" data-fx-tab="style" aria-selected="false">🎨 필터·자막</button>
+                  <button class="fx-tab" type="button" role="tab" data-fx-tab="bgm" aria-selected="false">🎵 BGM</button>
+                  <button class="fx-tab" type="button" role="tab" data-fx-tab="mark" aria-selected="false">🎯 강조</button>
+                  <button class="fx-tab" type="button" role="tab" data-fx-tab="fx" aria-selected="false">✨ 효과</button>
+                  <button class="fx-tab" type="button" role="tab" data-fx-tab="insert" aria-selected="false">➕ 삽입</button>
                 </div>
-                <div class="trim-times"><span id="trimStartLabel">0:00.0</span><span id="trimEndLabel">0:00.0</span></div>
-              </div>
 
-              <div class="ctrl">
-                <div class="ctrl-head"><span>🎨 화면 필터</span><b id="filterLabel">원본</b></div>
-                <div class="chip-row" id="filterChips" role="group" aria-label="화면 필터">
-                  <button class="chip is-on" data-filter="original" type="button">원본</button>
-                  <button class="chip" data-filter="cy" type="button">싸이월드 레트로</button>
-                  <button class="chip" data-filter="sepia" type="button">세피아</button>
-                  <button class="chip" data-filter="mono" type="button">흑백</button>
-                  <button class="chip" data-filter="vivid" type="button">생생하게</button>
-                </div>
-                <div class="slider-row">
-                  <label for="brightness">밝기</label>
-                  <input id="brightness" type="range" min="60" max="150" value="100" />
-                  <output id="brightnessOut">100%</output>
-                </div>
-                <div class="slider-row">
-                  <label for="contrast">대비</label>
-                  <input id="contrast" type="range" min="60" max="160" value="100" />
-                  <output id="contrastOut">100%</output>
-                </div>
-              </div>
-
-              <div class="ctrl">
-                <div class="ctrl-head"><span>⏱ 재생 속도</span><b id="speedLabel">1.0x</b></div>
-                <input id="speed" type="range" min="0.5" max="2" step="0.1" value="1" />
-              </div>
-
-              <div class="ctrl">
-                <div class="ctrl-head"><span>💬 자막</span><b>위 / 아래</b></div>
-                <input id="subTop" type="text" maxlength="60" placeholder="위쪽 자막 (예: 2026 추석, 펜션 마당)" />
-                <input id="subBottom" type="text" maxlength="60" placeholder="아래쪽 자막 (예: 우리 가족의 한 컷)" />
-              </div>
-
-              <div class="ctrl export">
-                <div class="ctrl-head"><span>📤 내보내기</span><b id="mimeLabel">WebM</b></div>
-                <div class="export-row">
-                  <button class="btn primary" id="renderBtn" type="button" disabled>🎥 편집 영상 렌더링</button>
-                  <button class="btn ghost" id="presetBtn" type="button" disabled>💾 프리셋 저장</button>
-                </div>
-                <div class="render-progress" id="renderProgress" hidden>
-                  <div class="render-bar"><span id="renderBar"></span></div>
-                  <span id="renderStatus">렌더링 준비 중…</span>
-                </div>
-                <div class="render-result" id="renderResult" hidden>
-                  <video id="renderPreview" controls playsinline></video>
-                  <div class="render-result-actions">
-                    <a class="btn primary" id="downloadRender" download="nadia-edit.webm">⬇ WebM 내려받기</a>
-                    <button class="btn ghost" id="saveRender" type="button">보관함에 저장</button>
+                <div class="fx-panel cols-2" data-fx-panel="trim" role="tabpanel">
+                  <div class="ctrl">
+                    <div class="ctrl-head"><span>✂ 구간 자르기</span><b id="trimLabel">0:00 – 0:00</b></div>
+                    <div class="trim-row">
+                      <label class="sr-only" for="trimStart">시작</label>
+                      <input id="trimStart" type="range" min="0" max="100" step="0.1" value="0" />
+                      <label class="sr-only" for="trimEnd">끝</label>
+                      <input id="trimEnd" type="range" min="0" max="100" step="0.1" value="100" />
+                    </div>
+                    <div class="trim-times"><span id="trimStartLabel">0:00.0</span><span id="trimEndLabel">0:00.0</span></div>
+                  </div>
+                  <div class="ctrl">
+                    <div class="ctrl-head"><span>➖ 구간 빼기</span><b id="cutSummary">0개</b></div>
+                    <div class="cut-inputs">
+                      <label>시작(초)<input id="cutStart" type="number" min="0" step="0.1" value="0" /></label>
+                      <label>끝(초)<input id="cutEnd" type="number" min="0" step="0.1" value="0" /></label>
+                      <button class="mini-btn cut-add" id="cutAddBtn" type="button">− 이 구간 빼기</button>
+                    </div>
+                    <p class="fx-note">구간 재생 바에서 A~B를 찍으면 자동으로 채워져요. 뺀 구간은 타임라인에 빗금으로 표시되고 미리보기·내보내기에서 건너뜁니다.</p>
+                    <ul class="fx-list" id="cutList"></ul>
                   </div>
                 </div>
-                <div class="transport">
-                  <button class="mini-btn" id="playPreview" type="button">▶ 자르기 미리보기</button>
-                  <button class="mini-btn" id="stopPreview" type="button">■ 정지</button>
-                  <label class="mute-toggle"><input type="checkbox" id="mutePreview" /> 미리보기 음소거</label>
+
+                <div class="fx-panel cols-2" data-fx-panel="style" role="tabpanel" hidden>
+                  <div class="ctrl">
+                    <div class="ctrl-head"><span>🎨 화면 필터</span><b id="filterLabel">원본</b></div>
+                    <div class="chip-row" id="filterChips" role="group" aria-label="화면 필터">
+                      <button class="chip is-on" data-filter="original" type="button">원본</button>
+                      <button class="chip" data-filter="cy" type="button">싸이월드 레트로</button>
+                      <button class="chip" data-filter="sepia" type="button">세피아</button>
+                      <button class="chip" data-filter="mono" type="button">흑백</button>
+                      <button class="chip" data-filter="vivid" type="button">생생하게</button>
+                    </div>
+                    <div class="slider-row">
+                      <label for="brightness">밝기</label>
+                      <input id="brightness" type="range" min="60" max="150" value="100" />
+                      <output id="brightnessOut">100%</output>
+                    </div>
+                    <div class="slider-row">
+                      <label for="contrast">대비</label>
+                      <input id="contrast" type="range" min="60" max="160" value="100" />
+                      <output id="contrastOut">100%</output>
+                    </div>
+                  </div>
+                  <div class="ctrl">
+                    <div class="ctrl-head"><span>💬 자막</span><b>위 / 아래</b></div>
+                    <input id="subTop" type="text" maxlength="60" placeholder="위쪽 자막 (예: 2026 추석, 펜션 마당)" />
+                    <input id="subBottom" type="text" maxlength="60" placeholder="아래쪽 자막 (예: 우리 가족의 한 컷)" />
+                    <p class="fx-note">자막은 미리보기 무대와 내보내기 영상에 함께 들어갑니다.</p>
+                  </div>
+                </div>
+
+                <div class="fx-panel" data-fx-panel="bgm" role="tabpanel" hidden>
+                  <div class="ctrl">
+                    <div class="ctrl-head"><span>🎵 배경 음악 (BGM)</span><b id="bgmNow">없음</b></div>
+                    <div class="fx-row">
+                      <label class="fx-field grow">음원
+                        <select id="bgmSelect">
+                          <option value="">없음 (원본 소리만)</option>
+                        </select>
+                      </label>
+                      <button class="mini-btn" id="bgmUploadBtn" type="button">＋ 내 기기 음원</button>
+                      <input id="bgmFileInput" type="file" accept="audio/*,.mp3,.m4a,.wav,.ogg" hidden />
+                    </div>
+                    <div class="fx-grid2">
+                      <div class="slider-row"><label for="origVol">원본 소리</label><input id="origVol" type="range" min="0" max="150" step="5" value="100" /><output id="origVolOut">100%</output></div>
+                      <div class="slider-row"><label for="bgmVol">BGM 볼륨</label><input id="bgmVol" type="range" min="0" max="150" step="5" value="40" /><output id="bgmVolOut">40%</output></div>
+                    </div>
+                    <div class="fx-row">
+                      <label class="fx-field">BGM 시작 위치 <span class="fx-inline"><input id="bgmStart" type="number" min="0" step="1" value="0" />초</span></label>
+                      <label class="mute-toggle"><input type="checkbox" id="bgmFadeOut" /> 끝부분 페이드 아웃</label>
+                    </div>
+                    <p class="fx-note">내장 오리지널 4곡은 잠금 해제 상태에서 복호화해 쓰고, 내 기기의 MP3·M4A·WAV도 더할 수 있어요. BGM은 영상 길이만큼 반복 재생되며 미리보기와 WebM 내보내기에 원본 소리와 함께 실제로 섞입니다.</p>
+                  </div>
+                </div>
+
+                <div class="fx-panel" data-fx-panel="mark" role="tabpanel" hidden>
+                  <div class="ctrl">
+                    <div class="ctrl-head"><span>🎯 강조 표시</span><b id="markCount">0개</b></div>
+                    <div class="fx-row">
+                      <button class="mini-btn fx-accent" id="markAddBtn" type="button">＋ 강조 추가</button>
+                      <span class="fx-hint" id="markHint">추가를 누른 뒤 영상 화면에서 강조할 위치를 클릭하세요.</span>
+                    </div>
+                    <div class="fx-grid2">
+                      <label class="fx-field">스타일
+                        <select id="markStyle">
+                          <option value="ring">발밑 스포트라이트 링</option>
+                          <option value="arrow">머리 위 ▼ 화살표 + 라벨</option>
+                          <option value="dim">주변 어둡게 (스포트라이트 집중)</option>
+                        </select>
+                      </label>
+                      <label class="fx-field">라벨<input id="markLabel" type="text" maxlength="24" placeholder="예: #3 한동현" /></label>
+                    </div>
+                    <div class="fx-grid2">
+                      <div class="slider-row"><label for="markSize">크기</label><input id="markSize" type="range" min="0.5" max="2" step="0.05" value="1" /><output id="markSizeOut">100%</output></div>
+                      <label class="fx-field">색상<input id="markColor" type="color" value="#ffb020" /></label>
+                    </div>
+                    <ul class="fx-list" id="markList"></ul>
+                    <p class="fx-note">시작·끝(초)은 영상(원본) 기준 시간이에요. 무대 미리보기와 내보내기 영상에 같은 그림으로 그려집니다.</p>
+                  </div>
+                </div>
+
+                <div class="fx-panel cols-2" data-fx-panel="fx" role="tabpanel" hidden>
+                  <div class="ctrl">
+                    <div class="ctrl-head"><span>⏱ 재생 속도</span><b id="speedLabel">1.0x</b></div>
+                    <label class="sr-only" for="speed">재생 속도</label>
+                    <select id="speed" class="fx-select">
+                      <option value="0.5">0.5x (슬로우)</option>
+                      <option value="0.75">0.75x</option>
+                      <option value="1" selected>1.0x (기본)</option>
+                      <option value="1.25">1.25x</option>
+                      <option value="1.5">1.5x</option>
+                      <option value="2">2.0x</option>
+                    </select>
+                    <p class="fx-note">미리보기와 내보내기 모두 이 속도로 재생·녹화돼요.</p>
+                  </div>
+                  <div class="ctrl">
+                    <div class="ctrl-head"><span>🌅 페이드 인 / 아웃</span><b>검정 페이드</b></div>
+                    <div class="fx-grid2">
+                      <label class="fx-field">페이드 인
+                        <select id="fadeIn">
+                          <option value="0">없음</option>
+                          <option value="0.5">0.5초</option>
+                          <option value="1">1.0초</option>
+                          <option value="1.5">1.5초</option>
+                        </select>
+                      </label>
+                      <label class="fx-field">페이드 아웃
+                        <select id="fadeOut">
+                          <option value="0">없음</option>
+                          <option value="0.5">0.5초</option>
+                          <option value="1">1.0초</option>
+                          <option value="1.5">1.5초</option>
+                        </select>
+                      </label>
+                    </div>
+                  </div>
+                  <div class="ctrl span2">
+                    <div class="ctrl-head"><span>🔍 살짝 확대(줌)</span><b id="zoomOut">1.0x</b></div>
+                    <div class="fx-row">
+                      <input id="zoom" type="range" min="1" max="1.8" step="0.05" value="1" aria-label="줌 배율" />
+                      <label class="fx-field fx-zoom-focus">기준
+                        <select id="zoomFocus"><option value="center">중앙</option></select>
+                      </label>
+                    </div>
+                    <p class="fx-note">1.0x는 원본 그대로, 올리면 그 지점을 중심으로 잘라 확대해요. 기준을 '강조 위치'로 고르면 강조한 곳을 따라가요.</p>
+                  </div>
+                </div>
+
+                <div class="fx-panel" data-fx-panel="insert" role="tabpanel" hidden>
+                  <div class="ctrl">
+                    <div class="ctrl-head"><span>➕ 영상·사진 삽입</span><b id="insCount">0개</b></div>
+                    <div class="fx-row">
+                      <button class="mini-btn" id="insPickBtn" type="button">＋ 사진 / 영상 고르기</button>
+                      <input id="insFileInput" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime,.jpg,.jpeg,.png,.webp,.mp4,.webm,.mov" hidden />
+                      <span class="fx-hint" id="insName">선택한 파일 없음</span>
+                    </div>
+                    <div class="fx-grid3">
+                      <label class="fx-field">위치
+                        <select id="insPos">
+                          <option value="intro">맨 앞 (인트로)</option>
+                          <option value="mid">중간 (지정 초)</option>
+                          <option value="outro">맨 뒤 (아웃트로)</option>
+                        </select>
+                      </label>
+                      <label class="fx-field">지정 초<input id="insAt" type="number" min="0" step="0.1" value="0" disabled /></label>
+                      <label class="fx-field">표시 시간(초)<input id="insDur" type="number" min="1" max="10" step="0.5" value="3" /></label>
+                      <label class="fx-field grow">짧은 자막<input id="insCaption" type="text" maxlength="40" placeholder="삽입 장면 자막 (선택)" /></label>
+                      <button class="mini-btn" id="insAtHere" type="button" title="현재 재생 위치를 '중간' 지정 초로 넣습니다">📍 현재 위치</button>
+                    </div>
+                    <div class="fx-row">
+                      <button class="mini-btn fx-accent" id="insAddBtn" type="button" disabled>＋ 이 클립 추가</button>
+                    </div>
+                    <ul class="fx-list" id="insList"></ul>
+                    <p class="fx-note">사진은 부드러운 Ken Burns 줌 + 배경 블러, 영상은 이어서 재생돼요. 미리보기에서 그 위치에 자연스럽게 전환되고, 내보내기에서는 하나의 WebM으로 합쳐집니다.</p>
+                  </div>
+                </div>
+
+                <div class="ctrl export">
+                  <div class="ctrl-head"><span>📤 내보내기</span><b id="mimeLabel">WebM</b></div>
+                  <div class="export-row">
+                    <button class="btn primary" id="renderBtn" type="button" disabled>🎥 편집 영상 렌더링</button>
+                    <button class="btn ghost" id="presetBtn" type="button" disabled>💾 프리셋 저장</button>
+                  </div>
+                  <div class="render-progress" id="renderProgress" hidden>
+                    <div class="render-bar"><span id="renderBar"></span></div>
+                    <span id="renderStatus">렌더링 준비 중…</span>
+                  </div>
+                  <div class="render-result" id="renderResult" hidden>
+                    <video id="renderPreview" controls playsinline></video>
+                    <div class="render-result-actions">
+                      <a class="btn primary" id="downloadRender" download="nadia-edit.webm">⬇ WebM 내려받기</a>
+                      <button class="btn ghost" id="saveRender" type="button">보관함에 저장</button>
+                    </div>
+                  </div>
+                  <div class="transport">
+                    <button class="mini-btn" id="playPreview" type="button">▶ 자르기 미리보기</button>
+                    <button class="mini-btn" id="stopPreview" type="button">■ 정지</button>
+                    <label class="mute-toggle"><input type="checkbox" id="mutePreview" /> 미리보기 음소거</label>
+                  </div>
                 </div>
               </div>
             </div>
           </div>
         </div>
 
-        <div class="preset-strip">
+        <div class="preset-strip" id="presetStrip" hidden>
           <h3>저장한 편집 프리셋 <span id="presetCount">0</span></h3>
           <div class="preset-list" id="presetList"></div>
-          <p class="panel-foot">렌더링은 재생 속도·필터·자막을 그대로 구워 WebM 파일을 만듭니다. 길이가 긴 영상은 그만큼 시간이 걸려요. 동영상 여러 편이나 폴더를 이 화면으로 끌어다 놓아도 바로 올릴 수 있고, 같은 동영상은 내용 해시로 비교해 한 번만 담겨요. 올린 동영상은 이 브라우저(IndexedDB)에 저장됩니다.</p>
+          <p class="panel-foot">렌더링은 재생 속도·필터·자막·BGM·강조·삽입·제외 구간을 그대로 구워 WebM 파일을 만듭니다. 길이가 긴 영상은 그만큼 시간이 걸려요. 동영상 여러 편이나 폴더를 이 화면으로 끌어다 놓아도 바로 올릴 수 있고, 같은 동영상은 내용 해시로 비교해 한 번만 담겨요. 올린 동영상은 이 브라우저(IndexedDB)에 저장됩니다.</p>
         </div>
       </section>
 
@@ -743,6 +894,7 @@
 <script src="js/bgm.js"></script>
 <script src="js/photos.js"></script>
 <script src="js/video.js"></script>
+<script src="js/video-editor-fx.js"></script>
 <script src="js/library.js"></script>
 <script src="js/guestbook.js"></script>
 <script src="js/settings.js"></script>

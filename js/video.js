@@ -291,6 +291,8 @@
         this.paintTransport();
       });
       v.addEventListener('pause', () => {
+        /* 편집실 삽입 클립 재생을 위해 잠시 멈춘 경우엔 재생 상태를 유지 */
+        if (window.CY && CY.videoFx && CY.videoFx.consumeSuppressedPause()) return;
         state.playing = false;
         if (state.clip.playing) {
           state.clip.playing = false;
@@ -300,6 +302,8 @@
         this.paintTransport();
       });
       v.addEventListener('ended', () => {
+        /* 끝에 닿기 전 아웃트로 삽입을 놓친 경우 video-editor-fx가 이어서 처리 */
+        if (window.CY && CY.videoFx && CY.videoFx.onEnded(v)) return;
         state.playing = false;
         if (state.clip.playing) {
           const c = state.clip, cur = state.current;
@@ -884,10 +888,10 @@
         el.contrastOut.textContent = state.settings.contrast + '%';
         this.draw();
       });
-      el.speed.addEventListener('input', () => {
-        state.settings.speed = Number(el.speed.value);
-        el.speedLabel.textContent = state.settings.speed.toFixed(1) + 'x';
-        state.video.playbackRate = state.settings.speed;
+      el.speed.addEventListener('change', () => {
+        state.settings.speed = Number(el.speed.value) || 1;
+        el.speedLabel.textContent = (state.settings.speed === 0.75 ? '0.75x' : state.settings.speed.toFixed(1) + 'x');
+        if (!state.rendering) state.video.playbackRate = state.settings.speed;
       });
       el.subTop.addEventListener('input', () => {
         state.settings.top = el.subTop.value;
@@ -1096,6 +1100,7 @@
         if (!c.playing || state.rendering) return;
         const v = state.video;
         if (!v || !state.current) { c.playing = false; this.paintClip(); return; }
+        if (window.CY && CY.videoFx && CY.videoFx.tick('clip', v)) { this.paintClip(); c.raf = requestAnimationFrame(loop); return; }
         this.clipCheck();
         if (!c.playing) return;
         this.draw();
@@ -1534,10 +1539,13 @@
       if (!v || !c || !ctx) return;
       if (!state.current || v.readyState < 2) return;
       const W = c.width, H = c.height;
+      const fx = window.CY && CY.videoFx ? CY.videoFx : null;
       ctx.clearRect(0, 0, W, H);
       try {
         ctx.filter = this.filterCSS();
-        ctx.drawImage(v, 0, 0, W, H);
+        const crop = fx ? fx.zoomCrop(v) : null;
+        if (crop) ctx.drawImage(v, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, W, H);
+        else ctx.drawImage(v, 0, 0, W, H);
       } catch (e) { /* 프레임 준비 전 */ }
       ctx.filter = 'none';
 
@@ -1550,11 +1558,13 @@
         ctx.restore();
       }
       if (f && f.stamp) this.drawStamp(ctx, W, H);
+      if (fx) fx.drawOverlays(ctx, W, H, { srcT: v.currentTime, phase: 'markers', rendering: state.rendering });
       // 렌더링 중에는 캔버스에 자막을 굽는다
       if (state.rendering) {
         this.drawSubtitle(ctx, W, H, state.settings.top, 'top');
         this.drawSubtitle(ctx, W, H, state.settings.bottom, 'bottom');
       }
+      if (fx) fx.drawOverlays(ctx, W, H, { srcT: v.currentTime, phase: 'fade', fadeActive: state.playing || state.clip.playing || state.rendering, rendering: state.rendering });
       if (state.rendering) {
         el.renderBar.style.width = Math.min(100, Math.max(0,
           (v.currentTime - state.settings.start) / Math.max(.1, state.settings.end - state.settings.start) * 100)) + '%';
@@ -1662,6 +1672,7 @@
       const loop = () => {
         const v = state.video;
         if (!v || state.rendering || state.clip.playing) return;
+        if (window.CY && CY.videoFx && CY.videoFx.tick('trim', v)) { state.rafId = requestAnimationFrame(loop); return; }
         if (v.currentTime >= state.settings.end - 0.03 && !v.paused) {
           if (v.ended) { v.pause(); return; }
           v.currentTime = state.settings.start;
@@ -1687,107 +1698,9 @@
     },
 
     async render() {
-      if (!state.current || state.rendering) return;
-      if (!window.MediaRecorder) {
-        U.toast('이 브라우저는 영상 녹화(MediaRecorder)를 지원하지 않아요.', 'bad');
-        return;
-      }
-      const s = state.settings;
-      const dur = s.end - s.start;
-      if (dur < 0.3) { U.toast('자를 구간이 너무 짧아요. 0.3초 이상으로 맞춰 주세요.', 'bad'); return; }
-
-      state.rendering = true;
-      this.stopClip(false);
-      state.outputBlob = null;
-      if (state.outputUrl) { URL.revokeObjectURL(state.outputUrl); state.outputUrl = null; }
-      el.renderResult.hidden = true;
-      el.renderProgress.hidden = false;
-      el.renderBar.style.width = '0%';
-      el.renderStatus.textContent = '렌더링 준비 중…';
-      el.stageBadge.textContent = 'REC';
-      el.stageBadge.classList.add('rec');
-      el.stageSubtitleTop.textContent = '';
-      el.stageSubtitleBottom.textContent = '';
-      this.paintUI();
-
-      const v = state.video;
-      try { v.pause(); } catch (e) { /* noop */ }
-      v.playbackRate = s.speed;
-      v.muted = false;
-      v.volume = 1;
-      try { v.currentTime = s.start; } catch (e) { /* noop */ }
-      await this.waitSeek(v);
-
-      const stream = state.canvas.captureStream(30);
-      let mixed = stream;
-      try {
-        const AC = window.AudioContext || window.webkitAudioContext;
-        if (AC) {
-          if (!state.audioCtx) state.audioCtx = new AC();
-          if (state.audioCtx.state === 'suspended') { try { await state.audioCtx.resume(); } catch (e) { /* noop */ } }
-          if (!state.audioSrc) {
-            state.audioSrc = state.audioCtx.createMediaElementSource(v);
-            state.streamDest = state.audioCtx.createMediaStreamDestination();
-            state.audioSrc.connect(state.streamDest);
-            const monitor = state.audioCtx.createGain();
-            monitor.gain.value = 0.0001; // 미리듣기용(거의 무음)
-            state.audioSrc.connect(monitor);
-            monitor.connect(state.audioCtx.destination);
-          }
-          const audioTracks = state.streamDest.stream.getAudioTracks();
-          if (audioTracks.length) mixed = new MediaStream(stream.getVideoTracks().concat(audioTracks));
-        }
-      } catch (e) {
-        console.warn('[보물창고] 오디오 트랙을 붙이지 못했습니다:', e);
-      }
-
-      const mime = this.pickMime();
-      state.outputMime = mime;
-      el.mimeLabel.textContent = mime.replace('video/', '').split(';')[0].toUpperCase();
-      let rec;
-      try {
-        rec = new MediaRecorder(mixed, { mimeType: mime, videoBitsPerSecond: 4000000, audioBitsPerSecond: 128000 });
-      } catch (e) {
-        try { rec = new MediaRecorder(mixed); } catch (e2) {
-          state.rendering = false;
-          el.renderProgress.hidden = true;
-          el.stageBadge.textContent = 'PREVIEW';
-          el.stageBadge.classList.remove('rec');
-          this.paintUI();
-          U.toast('이 브라우저에서는 영상 녹화를 시작할 수 없어요.', 'bad');
-          return;
-        }
-      }
-      state.recorder = rec;
-      state.chunks = [];
-      rec.ondataavailable = (e) => { if (e.data && e.data.size) state.chunks.push(e.data); };
-      rec.onstop = () => this.finishRender();
-      el.renderStatus.textContent = '렌더링 중… 0%';
-
-      // 첫 프레임을 그린 뒤 녹화 시작
-      this.draw();
-      try { await v.play(); } catch (e) { /* 자동재생 차단 시에도 프레임은 그림 */ }
-      rec.start(250);
-
-      const timeout = Math.max(12000, dur / Math.max(.5, s.speed) * 1000 * 2 + 9000);
-      const startedAt = performance.now();
-      const loop = () => {
-        if (!state.rendering) return;
-        const t = v.currentTime;
-        this.draw();
-        const pct = Math.min(100, Math.max(0, (t - s.start) / dur * 100));
-        el.renderStatus.textContent = '렌더링 중… ' + Math.round(pct) + '% · ' + U.fmtClock(Math.max(0, t - s.start)) + ' / ' + U.fmtClock(dur);
-        if (t >= s.end - 0.02 || v.ended || (performance.now() - startedAt) > timeout) {
-          try { v.pause(); } catch (e) { /* noop */ }
-          setTimeout(() => {
-            try { if (rec.state !== 'inactive') rec.stop(); }
-            catch (e) { this.finishRender(); }
-          }, 240);
-          return;
-        }
-        requestAnimationFrame(loop);
-      };
-      requestAnimationFrame(loop);
+      /* Canvas + WebAudio + MediaRecorder 파이프라인은 video-editor-fx.js가 담당
+         (자르기·제외 구간·삽입·속도·페이드·줌·강조·필터·자막·BGM 믹싱) */
+      if (window.CY && CY.videoFx) return CY.videoFx.render();
     },
 
     waitSeek(v) {
@@ -1847,7 +1760,7 @@
         name: '편집본 ' + U.pad(d.getMonth() + 1) + '.' + U.pad(d.getDate()) + ' ' + U.pad(d.getHours()) + ':' + U.pad(d.getMinutes()),
         type: state.outputMime.split(';')[0],
         size: state.outputBlob.size,
-        duration: Math.max(0, state.settings.end - state.settings.start) / Math.max(.5, state.settings.speed),
+        duration: (window.CY && CY.videoFx && CY.videoFx.outputDuration) ? CY.videoFx.outputDuration() : Math.max(0, state.settings.end - state.settings.start) / Math.max(.5, state.settings.speed),
         thumb: thumb,
         blob: state.outputBlob,
         hash: hash,
