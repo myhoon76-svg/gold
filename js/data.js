@@ -3425,6 +3425,6 @@ window.CY_DATA = {
 {"id":"v229","date":"2016-01-16","title":"밤의 조명쇼","tags":[],"themes":["싱가폴 여행"],"memo":"보랏빛 조명으로 물든 밤하늘 조명쇼 · 2016.01.16 19:45:07","duration":94.06,"w":960,"h":540,"size":8316792,"src":"videos/229.mp4","thumb":"videos/t/229.jpg","builtin":true},
 {"id":"v230","date":"2017-08-12","title":"야외 축구 경기","tags":[],"themes":["일상"],"memo":"잔디밭 천막 아래에서 지켜본 야외 축구 경기 · 2017.08.12 11:39:02","duration":150.6,"w":960,"h":540,"size":36244926,"src":"videos/230.mp4","thumb":"videos/t/230.jpg","builtin":true},
 {"id":"v231","date":"2017-08-12","title":"강가 들판 행사장","tags":[],"themes":["일상"],"memo":"강과 산을 배경으로 천막이 늘어선 들판 행사장 · 2017.08.12 11:42:51","duration":88.83,"w":960,"h":540,"size":15511717,"src":"videos/231.mp4","thumb":"videos/t/231.jpg","builtin":true},
-{"id":"v232","date":"2025-10-12","title":"축구 경기 영상","tags":[],"themes":["일상"],"memo":"유튜브 '무브축구' 경기 중계 화면 · 촬영 일자 미상, 2025.10.12 드라이브에 추가","duration":240.83,"w":960,"h":540,"size":13743954,"src":"videos/232.mp4","thumb":"videos/t/232.jpg","builtin":true}
+{"id":"v232","date":"2019-11-06","title":"통영초 축구부 우승 영상 편집 화면","tags":[],"themes":["유치원·학교"],"memo":"2019 통영초 스포츠클럽 축구 주말리그 우승 기사(2019.11.06 · 최우수선수상 한동현)와 경기 영상을 편집하던 컴퓨터 화면 녹화 · 촬영 일자 미상, 2025.10.12 드라이브에 추가","duration":240.83,"w":960,"h":540,"size":13743954,"src":"videos/232.mp4","thumb":"videos/t/232.jpg","builtin":true}
   ]
 };
