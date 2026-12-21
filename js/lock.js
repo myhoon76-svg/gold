@@ -215,7 +215,12 @@
       const foot = document.querySelector('.lock-foot');
       if (!foot) return;
       const photos = (CY.photos && CY.photos.state && CY.photos.state.items.length) || 3179;
-      foot.innerHTML = '<span>일촌 <b>5</b>명</span><span>사진 <b>' + photos + '</b>장</span><span>1999–2026</span>';
+      const videoTotal = ((window.CY_DATA && CY_DATA.videos) || []).length || 199;
+      const hiddenV = (CY.meta && CY.meta.hiddenBuiltinVideoCount) ? CY.meta.hiddenBuiltinVideoCount() : 0;
+      const videos = (CY.video && CY.video.state && CY.video.state.videos)
+        ? CY.video.state.videos.length
+        : Math.max(0, videoTotal - hiddenV);
+      foot.innerHTML = '<span>일촌 <b>5</b>명</span><span>사진 <b>' + photos + '</b>장</span><span>영상 <b>' + videos + '</b>편</span><span>1999–2026</span>';
     }
   };
 

@@ -350,6 +350,7 @@
   const LS_VISIT = 'cy_visit_v1';
   const LS_ROT = 'cy_photo_rot_v1';
   const LS_DEL = 'cy_deleted_builtin_v1';
+  const LS_DEL_V = 'cy_deleted_builtin_videos_v1';
 
   const defaults = {
     intro: '가족의 사진과 마음을 모아 두는 작은 서랍.',
@@ -421,6 +422,27 @@
       return n;
     },
 
+    /* 동영상 보관함에서 '가린' 기본 동영상 ID 목록 — 영상 파일은 서버에 두고 이 브라우저에서만 숨김 */
+    deletedBuiltinVideos: (function () {
+      const raw = readJSON(LS_DEL_V, []);
+      return Array.isArray(raw) ? raw.filter(x => typeof x === 'string' && x) : [];
+    })(),
+    isBuiltinVideoHidden(id) { return this.deletedBuiltinVideos.indexOf(id) !== -1; },
+    hiddenBuiltinVideoCount() { return this.deletedBuiltinVideos.length; },
+    hideBuiltinVideo(id) {
+      if (!id || this.deletedBuiltinVideos.indexOf(id) !== -1) return false;
+      this.deletedBuiltinVideos.push(id);
+      writeJSON(LS_DEL_V, this.deletedBuiltinVideos);
+      return true;
+    },
+    restoreBuiltinVideos() {
+      const n = this.deletedBuiltinVideos.length;
+      if (!n) return 0;
+      this.deletedBuiltinVideos = [];
+      writeJSON(LS_DEL_V, this.deletedBuiltinVideos);
+      return n;
+    },
+
     moods: readJSON(LS_MOOD, {}),
     setMood(key, dateISO) {
       const d = dateISO || U.todayISO();
@@ -440,7 +462,7 @@
 
     reset() {
       try {
-        [LS_KEY, LS_OVR, LS_MOOD, LS_VISIT, LS_ROT, LS_DEL].forEach(k => localStorage.removeItem(k));
+        [LS_KEY, LS_OVR, LS_MOOD, LS_VISIT, LS_ROT, LS_DEL, LS_DEL_V].forEach(k => localStorage.removeItem(k));
         STORES.forEach(n => localStorage.removeItem('cy_mem_' + n));
       } catch (e) { /* noop */ }
     },
@@ -451,6 +473,7 @@
         moods: this.moods,
         rotations: this.rotations,
         deletedBuiltin: this.deletedBuiltin.slice(),
+        deletedBuiltinVideos: this.deletedBuiltinVideos.slice(),
         visits: this.visits
       };
     },
@@ -463,6 +486,10 @@
       if (obj.deletedBuiltin) {
         this.deletedBuiltin = Array.isArray(obj.deletedBuiltin) ? obj.deletedBuiltin.filter(x => typeof x === 'string' && x) : [];
         writeJSON(LS_DEL, this.deletedBuiltin);
+      }
+      if (obj.deletedBuiltinVideos) {
+        this.deletedBuiltinVideos = Array.isArray(obj.deletedBuiltinVideos) ? obj.deletedBuiltinVideos.filter(x => typeof x === 'string' && x) : [];
+        writeJSON(LS_DEL_V, this.deletedBuiltinVideos);
       }
       if (obj.visits) { writeJSON(LS_VISIT, obj.visits); }
     }

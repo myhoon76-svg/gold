@@ -191,7 +191,10 @@
     audioCtx: null,
     audioSrc: null,
     streamDest: null,
-    lastTime: 0
+    lastTime: 0,
+    /* 구간 재생(A ~ B) — 영상마다 새로 잡고, 다른 영상으로 바꾸면 초기화 */
+    clip: { a: null, b: null, loop: true, playing: false, dragging: false, loops: 0, raf: 0 },
+    listScroll: 0
   };
 
   const el = {};
@@ -215,7 +218,9 @@
         'filterChips', 'filterLabel', 'brightness', 'brightnessOut', 'contrast', 'contrastOut',
         'speed', 'speedLabel', 'subTop', 'subBottom', 'renderBtn', 'presetBtn', 'renderProgress',
         'renderBar', 'renderStatus', 'renderResult', 'renderPreview', 'downloadRender', 'saveRender',
-        'mimeLabel', 'playPreview', 'stopPreview', 'mutePreview', 'presetList', 'presetCount'
+        'mimeLabel', 'playPreview', 'stopPreview', 'mutePreview', 'presetList', 'presetCount',
+        'clipBar', 'clipTrack', 'clipRange', 'clipMarkA', 'clipMarkB', 'clipPlayhead',
+        'clipNow', 'clipTotal', 'clipRangeLabel', 'clipSetA', 'clipSetB', 'clipPlay', 'clipLoop', 'clipReset'
       ].forEach(id => { el[id] = document.getElementById(id); });
 
       state.canvas = el.editorCanvas;
@@ -266,17 +271,45 @@
         this.resizeCanvas(v.videoWidth, v.videoHeight);
         this.paintTrim();
         this.paintUI();
+        this.paintClip();
         this.draw();
       });
-      v.addEventListener('seeked', () => this.draw());
+      v.addEventListener('seeked', () => { this.draw(); this.paintClip(); });
       v.addEventListener('loadeddata', () => this.draw());
+      /* timeupdate·rAF 양쪽에서 구간 끝(B) 도달을 확인해 탭이 가려져도 반복이 끊기지 않게 */
+      v.addEventListener('timeupdate', () => {
+        this.paintClip();
+        this.clipCheck();
+      });
       v.addEventListener('play', () => {
         state.playing = true;
         if (!state.rendering) { el.stageBadge.textContent = 'PREVIEW'; el.stageBadge.classList.remove('rec'); }
         this.paintTransport();
       });
-      v.addEventListener('pause', () => { state.playing = false; this.paintTransport(); });
-      v.addEventListener('ended', () => { state.playing = false; this.paintTransport(); });
+      v.addEventListener('pause', () => {
+        state.playing = false;
+        if (state.clip.playing) {
+          state.clip.playing = false;
+          cancelAnimationFrame(state.clip.raf || 0); state.clip.raf = 0;
+          this.paintClip();
+        }
+        this.paintTransport();
+      });
+      v.addEventListener('ended', () => {
+        state.playing = false;
+        if (state.clip.playing) {
+          const c = state.clip, cur = state.current;
+          if (c.loop && cur && this.clipDuration() > 0) {
+            try { v.currentTime = c.a != null ? c.a : 0; } catch (e) { /* noop */ }
+            c.loops = (c.loops || 0) + 1;
+            try { v.play(); } catch (e) { /* noop */ }
+          } else {
+            c.playing = false; cancelAnimationFrame(c.raf || 0); c.raf = 0;
+            this.paintClip();
+          }
+        }
+        this.paintTransport();
+      });
       v.addEventListener('error', () => {
         if (!state.current) return;
         U.toast('이 영상은 브라우저가 재생할 수 없어요. MP4(H.264)나 WebM으로 변환해 주세요.', 'bad');
@@ -313,7 +346,8 @@
     /* ───────── 보관함 ───────── */
     builtinList() {
       const list = (window.CY_DATA && CY_DATA.videos) || [];
-      return list.map(v => ({
+      const hidden = (window.CY && CY.meta && CY.meta.isBuiltinVideoHidden) ? (id) => CY.meta.isBuiltinVideoHidden(id) : () => false;
+      return list.filter(v => !hidden(v.id)).map(v => ({
         id: v.id, num: videoNum(v.id), name: v.title || v.memo || v.id, title: v.title || '', date: v.date || '',
         category: (v.themes || [])[0] || '', tags: (v.tags || []).slice(), memo: v.memo || '',
         duration: v.duration || 0, size: v.size || 0, w: v.w, h: v.h,
@@ -330,9 +364,12 @@
       upAsc.forEach((u, i) => { upNum[u.id] = '#VL' + String(i + 1).padStart(3, '0'); });
       uploads.forEach(u => { u.num = upNum[u.id]; });
       state.videos = this.builtinList().concat(uploads);
+      if (state.current && !state.videos.some(v => v.id === state.current.id)) this.clearCurrent();
       this.renderList();
       await this.refreshStorage();
       this.refreshBuiltin();
+      this.paintUI();
+      this.paintClip();
     },
 
     /* 기본 수록 동영상 썸네일(35장)을 잠금 해제 상태에서 복호화해 목록에 채움 */
@@ -364,7 +401,9 @@
       });
       if (state.current && state.current.builtin) {
         try { this.stopPreview(); } catch (e) { /* noop */ }
+        try { this.stopClip(false); } catch (e) { /* noop */ }
         state.current = null;
+        this.resetClip(false);
         try { state.video.removeAttribute('src'); state.video.load(); } catch (e) { /* noop */ }
         if (el.stageEmpty) el.stageEmpty.hidden = false;
         if (el.renderBtn) el.renderBtn.disabled = true;
@@ -374,6 +413,7 @@
       }
       this.renderList();
       this.paintUI();
+      this.paintClip();
     },
 
     /* ───────── 저장 용량 표시 (사진첩과 같은 CY.store.estimate 사용) ───────── */
@@ -404,13 +444,18 @@
     },
     renderList() {
       const list = el.videoList;
+      /* 목록을 다시 그려도 보던 스크롤 위치는 그대로 유지 */
+      const keepScroll = list.scrollTop || state.listScroll || 0;
       list.innerHTML = '';
-      el.videoCount.textContent = String(state.videos.length);
+      if (el.videoCount) el.videoCount.textContent = String(state.videos.length);
+      this.paintCounts();
       if (!state.videos.length) {
         const li = document.createElement('li');
         li.className = 'video-empty';
-        li.textContent = '아직 올린 영상이 없어요.';
+        li.textContent = '보관함에 표시할 영상이 없어요. ＋ 동영상 올리기로 담아 보세요.';
         list.appendChild(li);
+        list.scrollTop = 0;
+        state.listScroll = 0;
         return;
       }
       state.videos.forEach(v => {
@@ -445,25 +490,62 @@
           (v.date ? ' · ' + U.esc(U.fmtDate(v.date)) : '') + '</span>' +
           (note ? '<span class="v-sub v-note" title="' + U.esc(note) + '">' + U.esc(note) + '</span>' : '');
         row.appendChild(thumb); row.appendChild(meta);
-        if (!v.builtin) {
-          const del = document.createElement('button');
-          del.type = 'button'; del.className = 'v-del'; del.textContent = '✕';
-          del.setAttribute('aria-label', v.name + ' 삭제');
-          del.addEventListener('click', (e) => { e.stopPropagation(); this.deleteVideo(v.id); });
-          row.appendChild(del);
-        }
+        /* 기본 영상·직접 올린 영상 모두 삭제 버튼 (기본 영상은 이 브라우저에서만 가림) */
+        const del = document.createElement('button');
+        del.type = 'button'; del.className = 'v-del';
+        del.textContent = '🗑';
+        del.dataset.id = v.id;
+        del.setAttribute('aria-label', v.name + ' 삭제');
+        del.title = v.builtin
+          ? '이 영상을 이 브라우저 보관함에서 가리기 (서버 영상은 그대로 · 설정에서 복구)'
+          : '이 영상을 보관함에서 지우기 (되돌릴 수 없음)';
+        del.addEventListener('click', (e) => { e.stopPropagation(); this.deleteVideo(v.id); });
+        row.appendChild(del);
         row.addEventListener('click', () => this.selectVideo(v.id));
         row.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); this.selectVideo(v.id); } });
         li.appendChild(row);
         list.appendChild(li);
       });
+      list.scrollTop = keepScroll;
+      state.listScroll = list.scrollTop;
+    },
+
+    /* 동영상 편수 표시를 한곳에서 갱신 (#videoCount · 소개 카드 · 잠금 화면 통계) */
+    paintCounts() {
+      const n = String(state.videos.length);
+      if (el.videoCount) el.videoCount.textContent = n;
+      const about = document.getElementById('aboutVideoCount');
+      if (about) about.textContent = n;
+      if (CY.lock && CY.lock.updateStats) { try { CY.lock.updateStats(); } catch (e) { /* noop */ } }
+    },
+
+    /* 재생 중인 영상과 무대 비우기 (삭제·복구 시) */
+    clearCurrent() {
+      try { this.stopPreview(); } catch (e) { /* noop */ }
+      try { this.stopClip(false); } catch (e) { /* noop */ }
+      state.current = null;
+      this.resetClip(false);
+      try { state.video.pause(); state.video.removeAttribute('src'); state.video.load(); } catch (e) { /* noop */ }
+      if (el.stageEmpty) el.stageEmpty.hidden = false;
+      if (el.renderBtn) el.renderBtn.disabled = true;
+      if (el.presetBtn) el.presetBtn.disabled = true;
+      if (el.renderResult) el.renderResult.hidden = true;
+      if (el.renderProgress) el.renderProgress.hidden = true;
+      if (state.stage) state.stage.style.aspectRatio = '16 / 9';
+      this.draw();
+      this.paintUI();
+      this.paintClip();
     },
 
     async selectVideo(id) {
       if (state.rendering) { U.toast('렌더링이 끝난 뒤에 바꿔 주세요.'); return; }
       const v = state.videos.find(x => x.id === id);
       if (!v) return;
+      const same = state.current && state.current.id === id;
       this.stopPreview();
+      this.stopClip(false);
+      /* 다른 영상으로 바꾸면 이전 영상의 A·B 구간은 초기화 */
+      if (!same) this.resetClip(false);
       state.current = v;
       state.settings.start = 0;
       state.settings.end = v.duration || 0;
@@ -500,33 +582,43 @@
       el.renderProgress.hidden = true;
       this.renderList();
       this.paintUI();
+      this.paintClip();
       this.draw();
     },
 
     async deleteVideo(id) {
       const v = state.videos.find(x => x.id === id);
       if (!v) return;
-      if (v.builtin) { U.toast('기본으로 들어 있는 동영상은 지울 수 없어요.'); return; }
+      if (state.rendering) { U.toast('렌더링이 끝난 뒤에 지워 주세요.'); return; }
+      if (v.builtin) return this.hideBuiltinVideo(v);
       if (!confirm('"' + v.name + '" 영상을 보관함에서 지울까요?')) return;
-      if (state.current && state.current.id === id) {
-        this.stopPreview();
-        state.current = null;
-        state.video.removeAttribute('src');
-        state.video.load();
-        el.stageEmpty.hidden = false;
-        el.renderBtn.disabled = true;
-        el.presetBtn.disabled = true;
-        el.renderResult.hidden = true;
-        el.stage.style.aspectRatio = '16 / 9';
-      }
+      const wasCurrent = state.current && state.current.id === id;
+      if (wasCurrent) this.clearCurrent();
       if (state.urls[id]) { URL.revokeObjectURL(state.urls[id]); delete state.urls[id]; }
       if (state.thumbUrls[id]) { URL.revokeObjectURL(state.thumbUrls[id]); delete state.thumbUrls[id]; }
       await CY.store.del('videos', id);
       await this.load();
       this.draw();
       this.paintUI();
+      this.paintClip();
       if (CY.settings && CY.settings.refresh) { try { CY.settings.refresh(); } catch (e) { /* noop */ } }
       U.toast('영상을 지웠어요.');
+    },
+
+    /* 기본 제공 영상(v001~v199): 서버 파일은 그대로 두고 이 브라우저에서만 가림
+       — 보관함 목록·편수에서 즉시 제외, [백업·설정] 탭에서 모두 복구·백업 JSON에 포함 */
+    hideBuiltinVideo(v) {
+      if (!v || !v.builtin || !CY.meta || !CY.meta.hideBuiltinVideo) return;
+      if (!confirm('이 영상을 동영상 보관함에서 가릴까요?\n서버 영상은 그대로 두고 이 브라우저에서만 안 보이게 하며, [백업·설정] 탭에서 모두 복구할 수 있어요.')) return;
+      if (!CY.meta.hideBuiltinVideo(v.id)) return;
+      if (state.current && state.current.id === v.id) this.clearCurrent();
+      state.videos = state.videos.filter(x => x.id !== v.id);
+      this.renderList();
+      this.paintUI();
+      this.paintClip();
+      if (CY.app && CY.app.renderFamily) { try { CY.app.renderFamily(); } catch (e) { /* noop */ } }
+      if (CY.settings && CY.settings.refresh) { try { CY.settings.refresh(); } catch (e) { /* noop */ } }
+      U.toast('영상을 가렸어요. 설정에서 복구할 수 있어요.');
     },
 
     /* ───────── 업로드 ───────── */
@@ -628,8 +720,262 @@
       el.renderBtn.addEventListener('click', () => this.render());
       el.presetBtn.addEventListener('click', () => this.savePreset());
       el.saveRender.addEventListener('click', () => this.saveOutput());
+      this.bindClip();
       window.addEventListener('resize', U.debounce(() => this.paintSubSize(), 150));
     },
+
+    /* ───────── 구간 재생 UI (영상 바로 아래 타임라인 바 + 원클릭 버튼) ───────── */
+    bindClip() {
+      const track = el.clipTrack;
+      if (!track) return;
+      const fromEvent = (e) => {
+        const r = track.getBoundingClientRect();
+        const ratio = r.width > 0 ? Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) : 0;
+        return ratio * this.clipDuration();
+      };
+      let dragging = false;
+      track.addEventListener('pointerdown', (e) => {
+        if (!state.current) return;
+        dragging = true;
+        state.clip.dragging = true;
+        try { track.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
+        this.clipSeekTo(fromEvent(e));
+      });
+      track.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        e.preventDefault();
+        this.clipSeekTo(fromEvent(e));
+      });
+      const endDrag = (e) => {
+        if (!dragging) return;
+        dragging = false;
+        state.clip.dragging = false;
+        try { if (track.releasePointerCapture && e && e.pointerId != null) track.releasePointerCapture(e.pointerId); } catch (err) { /* noop */ }
+        this.clipCheck();
+        this.paintClip();
+      };
+      track.addEventListener('pointerup', endDrag);
+      track.addEventListener('pointercancel', endDrag);
+      track.addEventListener('keydown', (e) => {
+        if (!state.current) return;
+        const dur = this.clipDuration();
+        let t = (state.video && state.video.currentTime) || 0;
+        if (e.key === 'ArrowLeft') t -= e.shiftKey ? 10 : 2;
+        else if (e.key === 'ArrowRight') t += e.shiftKey ? 10 : 2;
+        else if (e.key === 'Home') t = 0;
+        else if (e.key === 'End') t = dur;
+        else if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); this.toggleClipPlay(); return; }
+        else return;
+        e.preventDefault();
+        this.clipSeekTo(t);
+      });
+      if (el.clipSetA) el.clipSetA.addEventListener('click', () => this.markClipA());
+      if (el.clipSetB) el.clipSetB.addEventListener('click', () => this.markClipB());
+      if (el.clipPlay) el.clipPlay.addEventListener('click', () => this.toggleClipPlay());
+      if (el.clipLoop) el.clipLoop.addEventListener('click', () => {
+        state.clip.loop = !state.clip.loop;
+        this.paintClip();
+        U.toast(state.clip.loop ? '구간 반복을 켰어요. B에 닿으면 A로 돌아가요.' : '구간 반복을 껐어요. B에 닿으면 멈춰요.');
+      });
+      if (el.clipReset) el.clipReset.addEventListener('click', () => this.resetClip(true));
+    },
+
+    clipDuration() {
+      const v = state.video;
+      let d = (state.current && state.current.duration) || 0;
+      if (v && v.duration && isFinite(v.duration) && v.duration > 0) d = v.duration;
+      return (d > 0 && isFinite(d)) ? d : 0;
+    },
+
+    paintClip() {
+      if (!el.clipTrack) return;
+      const v = state.video;
+      const dur = this.clipDuration();
+      const c = state.clip;
+      const cur = (v && isFinite(v.currentTime)) ? Math.max(0, Math.min(dur || 0, v.currentTime || 0)) : 0;
+      const pct = (t) => dur > 0 ? Math.max(0, Math.min(100, t / dur * 100)) : 0;
+      const hasAB = c.a != null && c.b != null && dur > 0 && c.b > c.a;
+      if (el.clipRange) {
+        el.clipRange.hidden = !hasAB;
+        if (hasAB) {
+          const l = pct(c.a), w = pct(c.b) - l;
+          el.clipRange.style.left = l + '%';
+          el.clipRange.style.width = Math.max(0.8, w) + '%';
+        }
+      }
+      if (el.clipMarkA) {
+        el.clipMarkA.hidden = c.a == null || dur <= 0;
+        if (c.a != null && dur > 0) el.clipMarkA.style.left = pct(c.a) + '%';
+      }
+      if (el.clipMarkB) {
+        el.clipMarkB.hidden = c.b == null || dur <= 0;
+        if (c.b != null && dur > 0) el.clipMarkB.style.left = pct(c.b) + '%';
+      }
+      if (el.clipPlayhead) el.clipPlayhead.style.left = pct(cur) + '%';
+      if (el.clipNow) el.clipNow.textContent = U.fmtClock(cur);
+      if (el.clipTotal) el.clipTotal.textContent = U.fmtClock(dur);
+      if (el.clipRangeLabel) {
+        if (hasAB) el.clipRangeLabel.textContent = U.fmtClock(c.a) + ' ~ ' + U.fmtClock(c.b) + ' (구간 ' + U.fmtClock(Math.max(0, c.b - c.a)) + ')';
+        else if (c.a != null && dur > 0) el.clipRangeLabel.textContent = U.fmtClock(c.a) + ' ~ B를 찍어 주세요';
+        else if (c.b != null && dur > 0) el.clipRangeLabel.textContent = 'A를 찍어 주세요 ~ ' + U.fmtClock(c.b);
+        else el.clipRangeLabel.textContent = '0:00 ~ 0:00';
+      }
+      const ready = !!state.current && dur > 0 && !state.rendering;
+      [el.clipSetA, el.clipSetB, el.clipPlay, el.clipLoop, el.clipReset].forEach(b => { if (b) b.disabled = !ready; });
+      if (el.clipTrack) {
+        el.clipTrack.classList.toggle('is-disabled', !ready);
+        el.clipTrack.setAttribute('aria-valuemin', '0');
+        el.clipTrack.setAttribute('aria-valuemax', String(Math.round(dur)));
+        el.clipTrack.setAttribute('aria-valuenow', String(Math.round(cur)));
+        el.clipTrack.setAttribute('aria-valuetext', U.fmtClock(cur) + ' / ' + U.fmtClock(dur));
+        const aTxt = c.a != null ? (' · A ' + U.fmtClock(c.a)) : '';
+        const bTxt = c.b != null ? (' · B ' + U.fmtClock(c.b)) : '';
+        el.clipTrack.title = '클릭하거나 끌어서 원하는 시점으로 이동' + aTxt + bTxt;
+      }
+      if (el.clipPlay) {
+        el.clipPlay.textContent = c.playing ? '❚❚ 구간 정지' : '▶ 구간 재생';
+        el.clipPlay.classList.toggle('is-playing', !!c.playing);
+      }
+      if (el.clipLoop) {
+        el.clipLoop.textContent = '🔁 반복 ' + (c.loop ? 'ON' : 'OFF');
+        el.clipLoop.classList.toggle('is-on', !!c.loop);
+        el.clipLoop.setAttribute('aria-pressed', String(!!c.loop));
+      }
+      if (el.clipReset) el.clipReset.disabled = !ready || (c.a == null && c.b == null);
+    },
+
+    clipSeekTo(t) {
+      const v = state.video;
+      const dur = this.clipDuration();
+      if (!state.current || !v || dur <= 0) return;
+      const nt = Math.max(0, Math.min(Math.max(0, dur - 0.02), t));
+      try { v.currentTime = nt; } catch (e) { /* noop */ }
+      this.paintClip();
+      this.draw();
+    },
+
+    markClipA() {
+      if (!state.current) { U.toast('먼저 영상을 골라 주세요.'); return; }
+      const dur = this.clipDuration();
+      if (dur <= 0) { U.toast('영상 길이를 읽는 중이에요. 잠시 뒤 다시 눌러 주세요.'); return; }
+      const t = Math.max(0, Math.min(dur, state.video.currentTime || 0));
+      const c = state.clip;
+      c.a = t;
+      if (c.b != null && c.b <= t + 0.1) c.b = null;
+      this.paintClip();
+      if (c.b != null) U.toast('시작점(A) ' + U.fmtClock(t) + ' · 구간 ' + U.fmtClock(t) + ' ~ ' + U.fmtClock(c.b), 'good');
+      else U.toast('시작점(A)을 ' + U.fmtClock(t) + '에 찍었어요. 이제 끝점(B)을 찍어 주세요.', 'good');
+    },
+
+    markClipB() {
+      if (!state.current) { U.toast('먼저 영상을 골라 주세요.'); return; }
+      const dur = this.clipDuration();
+      if (dur <= 0) { U.toast('영상 길이를 읽는 중이에요. 잠시 뒤 다시 눌러 주세요.'); return; }
+      const t = Math.max(0, Math.min(dur, state.video.currentTime || 0));
+      const c = state.clip;
+      let autoA = false;
+      if (c.a == null) { c.a = 0; autoA = true; }
+      if (t <= c.a + 0.1) {
+        if (autoA) c.a = null;
+        this.paintClip();
+        U.toast('끝점(B)은 시작점(A) ' + U.fmtClock(c.a != null ? c.a : 0) + '보다 뒤여야 해요. 영상을 조금 더 진행한 뒤 눌러 주세요.', 'bad');
+        return;
+      }
+      c.b = t;
+      this.paintClip();
+      U.toast((autoA ? '시작점(A)은 0:00으로 잡았어요 · ' : '') + '구간 ' + U.fmtClock(c.a) + ' ~ ' + U.fmtClock(c.b) + ' 저장 · ▶ 구간 재생을 눌러 보세요.', 'good');
+    },
+
+    /* B 도달 확인 — 반복 ON이면 A로 되돌리고, OFF면 B에서 멈춤 */
+    clipCheck() {
+      const c = state.clip, v = state.video;
+      if (!c.playing || c.dragging || !v || !state.current) return;
+      if (c.a == null || c.b == null) return;
+      if (v.currentTime < c.b - 0.03) return;
+      if (c.loop) {
+        try { v.currentTime = c.a; } catch (e) { /* noop */ }
+        c.loops = (c.loops || 0) + 1;
+      } else {
+        c.playing = false;
+        cancelAnimationFrame(c.raf || 0); c.raf = 0;
+        try { v.pause(); } catch (e) { /* noop */ }
+        try { v.currentTime = c.b; } catch (e) { /* noop */ }
+        this.paintClip();
+        this.draw();
+      }
+    },
+
+    clipTick() {
+      cancelAnimationFrame(state.clip.raf || 0);
+      const loop = () => {
+        const c = state.clip;
+        if (!c.playing || state.rendering) return;
+        const v = state.video;
+        if (!v || !state.current) { c.playing = false; this.paintClip(); return; }
+        this.clipCheck();
+        if (!c.playing) return;
+        this.draw();
+        this.paintClip();
+        c.raf = requestAnimationFrame(loop);
+      };
+      state.clip.raf = requestAnimationFrame(loop);
+    },
+
+    async toggleClipPlay() {
+      const v = state.video;
+      if (!state.current) { U.toast('먼저 영상을 골라 주세요.'); return; }
+      const c = state.clip;
+      if (c.playing) { this.stopClip(); return; }
+      const dur = this.clipDuration();
+      if (dur <= 0) { U.toast('영상 길이를 읽는 중이에요. 잠시 뒤 다시 눌러 주세요.'); return; }
+      if (c.a == null && c.b == null) {
+        c.a = 0; c.b = dur;
+        U.toast('A·B 구간이 없어 전체(' + U.fmtClock(dur) + ')를 재생해요. 원하는 구간은 시작점(A)·끝점(B)으로 찍어 주세요.');
+      } else {
+        if (c.a == null) c.a = 0;
+        if (c.b == null) c.b = dur;
+        if (c.b <= c.a + 0.05) c.b = Math.min(dur, c.a + 0.5);
+      }
+      /* 편집실의 '[구간 자르기] 미리보기' 루프와 겹치지 않게 그 루프만 멈춤 */
+      cancelAnimationFrame(state.rafId);
+      c.loops = 0;
+      if (v.currentTime < c.a - 0.05 || v.currentTime >= c.b - 0.05) {
+        try { v.currentTime = c.a; } catch (e) { /* noop */ }
+      }
+      v.playbackRate = state.settings.speed;
+      v.muted = el.mutePreview ? !!el.mutePreview.checked : false;
+      c.playing = true;
+      this.paintClip();
+      try {
+        await v.play();
+      } catch (e) {
+        c.playing = false;
+        this.paintClip();
+        U.toast('재생을 시작할 수 없어요. 영상을 다시 골라 주세요.', 'bad');
+        return;
+      }
+      this.paintClip();
+      this.clipTick();
+    },
+
+    stopClip(paint) {
+      const c = state.clip;
+      cancelAnimationFrame(c.raf || 0); c.raf = 0;
+      const was = c.playing;
+      c.playing = false;
+      if (was && state.video) { try { state.video.pause(); } catch (e) { /* noop */ } }
+      if (paint !== false) this.paintClip();
+    },
+
+    resetClip(announce) {
+      const c = state.clip;
+      const had = c.a != null || c.b != null;
+      this.stopClip(false);
+      c.a = null; c.b = null; c.loops = 0; c.dragging = false;
+      this.paintClip();
+      if (announce && had) U.toast('A·B 구간을 지웠어요.');
+    },
+
 
     /* ───────── 동영상 올리기 (공통 정보 모달 → 순차 저장) ───────── */
     async openUpload(files) {
@@ -1091,10 +1437,11 @@
       }
       this.paintTrim();
       this.paintTransport();
+      this.paintClip();
     },
 
     paintTransport() {
-      el.playPreview.textContent = state.playing ? '❚❚ 일시정지' : '▶ 구간 재생';
+      el.playPreview.textContent = state.playing ? '❚❚ 미리보기 정지' : '▶ 자르기 미리보기';
     },
 
     /* ───────── 미리보기 재생 ───────── */
@@ -1119,14 +1466,18 @@
       const v = state.video;
       if (v) { try { v.pause(); } catch (e) { /* noop */ } }
       cancelAnimationFrame(state.rafId);
+      const wasClip = state.clip.playing;
+      state.clip.playing = false;
+      cancelAnimationFrame(state.clip.raf || 0); state.clip.raf = 0;
       state.playing = false;
       this.paintTransport();
+      if (wasClip) this.paintClip();
     },
     tickPreview() {
       cancelAnimationFrame(state.rafId);
       const loop = () => {
         const v = state.video;
-        if (!v || state.rendering) return;
+        if (!v || state.rendering || state.clip.playing) return;
         if (v.currentTime >= state.settings.end - 0.03 && !v.paused) {
           if (v.ended) { v.pause(); return; }
           v.currentTime = state.settings.start;
@@ -1162,6 +1513,7 @@
       if (dur < 0.3) { U.toast('자를 구간이 너무 짧아요. 0.3초 이상으로 맞춰 주세요.', 'bad'); return; }
 
       state.rendering = true;
+      this.stopClip(false);
       state.outputBlob = null;
       if (state.outputUrl) { URL.revokeObjectURL(state.outputUrl); state.outputUrl = null; }
       el.renderResult.hidden = true;

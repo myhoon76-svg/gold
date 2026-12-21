@@ -16,7 +16,7 @@
     async init() {
       ['storageList', 'storageMeter', 'storageNote', 'exportMedia', 'exportBtn', 'exportStatus',
         'importInput', 'importStatus', 'optAutoplay', 'optSlide', 'optSlideOut', 'resetBtn',
-        'restoreHiddenBtn', 'hiddenPhotosNote'
+        'restoreHiddenBtn', 'hiddenPhotosNote', 'restoreHiddenVideosBtn', 'hiddenVideosNote'
       ].forEach(id => { el[id] = document.getElementById(id); });
 
       el.exportBtn.addEventListener('click', () => this.exportAll());
@@ -39,6 +39,7 @@
       });
       el.resetBtn.addEventListener('click', () => this.reset());
       if (el.restoreHiddenBtn) el.restoreHiddenBtn.addEventListener('click', () => this.restoreHidden());
+      if (el.restoreHiddenVideosBtn) el.restoreHiddenVideosBtn.addEventListener('click', () => this.restoreHiddenVideos());
 
       await this.refresh();
       if (navigator.storage && navigator.storage.addEventListener) {
@@ -84,6 +85,17 @@
         el.hiddenPhotosNote.textContent = hiddenN
           ? '가린 기본 사진 ' + hiddenN + '장이 사진첩·검색·전자 액자에서 빠져 있어요. 가린 사진 ID는 백업 JSON에도 함께 담습니다.'
           : '가린 기본 사진이 없어요.';
+      }
+      /* 동영상 보관함에서 가린 서버 기본 동영상 수 — 복구 버튼과 안내 */
+      const hiddenVN = (CY.meta && CY.meta.hiddenBuiltinVideoCount) ? CY.meta.hiddenBuiltinVideoCount() : 0;
+      if (el.restoreHiddenVideosBtn) {
+        el.restoreHiddenVideosBtn.textContent = '가린 기본 동영상 ' + hiddenVN + '편 모두 복구';
+        el.restoreHiddenVideosBtn.disabled = hiddenVN === 0;
+      }
+      if (el.hiddenVideosNote) {
+        el.hiddenVideosNote.textContent = hiddenVN
+          ? '가린 기본 동영상 ' + hiddenVN + '편이 동영상 보관함에서 빠져 있어요. 가린 동영상 ID는 백업 JSON에도 함께 담습니다.'
+          : '가린 기본 동영상이 없어요.';
       }
 
       el.storageNote.innerHTML = Store.mode === 'idb'
@@ -244,6 +256,21 @@
       if (CY.lock && CY.lock.updateStats) { try { CY.lock.updateStats(); } catch (e) { /* noop */ } }
       await this.refresh();
       U.toast('가린 기본 사진 ' + restored + '장을 모두 복구했어요.', 'good');
+    },
+
+    /* 동영상 보관함에서 가린 서버 기본 동영상을 모두 보관함으로 되돌리기 */
+    async restoreHiddenVideos() {
+      const n = (CY.meta && CY.meta.hiddenBuiltinVideoCount) ? CY.meta.hiddenBuiltinVideoCount() : 0;
+      if (!n) { U.toast('복구할 가린 기본 동영상이 없어요.'); return; }
+      if (!confirm('가린 기본 동영상 ' + n + '편을 모두 동영상 보관함으로 되돌릴까요?')) return;
+      const restored = CY.meta.restoreBuiltinVideos();
+      if (CY.video) {
+        try { await CY.video.load(); CY.video.renderList(); CY.video.paintUI(); CY.video.paintClip(); }
+        catch (e) { console.warn('동영상 보관함 갱신 실패', e); }
+      }
+      if (CY.lock && CY.lock.updateStats) { try { CY.lock.updateStats(); } catch (e) { /* noop */ } }
+      await this.refresh();
+      U.toast('가린 기본 동영상 ' + restored + '편을 모두 복구했어요.', 'good');
     },
 
     async reset() {

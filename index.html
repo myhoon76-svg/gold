@@ -290,6 +290,29 @@
               <div class="stage-sub bottom" id="stageSubtitleBottom"></div>
             </div>
 
+            <!-- 구간 재생: 영상 바로 아래 타임라인 바 + 원클릭 A·B 버튼 -->
+            <div class="clip-bar" id="clipBar" aria-label="구간 재생">
+              <div class="clip-head">
+                <span class="clip-title">🎯 구간 재생 <small>영상에서 바로 A ~ B 반복</small></span>
+                <b class="clip-range-label" id="clipRangeLabel">0:00 ~ 0:00</b>
+              </div>
+              <div class="clip-track is-disabled" id="clipTrack" role="slider" tabindex="0" aria-label="재생 위치 이동 · 구간 재생" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+                <span class="clip-rail" aria-hidden="true"></span>
+                <span class="clip-range" id="clipRange" aria-hidden="true" hidden></span>
+                <span class="clip-mark clip-mark-a" id="clipMarkA" aria-hidden="true" hidden><i>A</i></span>
+                <span class="clip-mark clip-mark-b" id="clipMarkB" aria-hidden="true" hidden><i>B</i></span>
+                <span class="clip-playhead" id="clipPlayhead" aria-hidden="true"></span>
+              </div>
+              <div class="clip-times"><span id="clipNow">0:00</span><span id="clipTotal">0:00</span></div>
+              <div class="clip-btns" role="group" aria-label="구간 재생 버튼">
+                <button class="mini-btn" id="clipSetA" type="button" disabled>시작점(A) 찍기</button>
+                <button class="mini-btn" id="clipSetB" type="button" disabled>끝점(B) 찍기</button>
+                <button class="mini-btn clip-play" id="clipPlay" type="button" disabled>▶ 구간 재생</button>
+                <button class="mini-btn is-on" id="clipLoop" type="button" aria-pressed="true" disabled>🔁 반복 ON</button>
+                <button class="mini-btn" id="clipReset" type="button" disabled>초기화</button>
+              </div>
+            </div>
+
             <div class="editor-controls">
               <div class="ctrl">
                 <div class="ctrl-head"><span>✂ 구간 자르기</span><b id="trimLabel">0:00 – 0:00</b></div>
@@ -352,7 +375,7 @@
                   </div>
                 </div>
                 <div class="transport">
-                  <button class="mini-btn" id="playPreview" type="button">▶ 구간 재생</button>
+                  <button class="mini-btn" id="playPreview" type="button">▶ 자르기 미리보기</button>
                   <button class="mini-btn" id="stopPreview" type="button">■ 정지</button>
                   <label class="mute-toggle"><input type="checkbox" id="mutePreview" /> 미리보기 음소거</label>
                 </div>
@@ -448,7 +471,7 @@
 
           <section class="setting-card">
             <h3>⬇ 백업 내보내기</h3>
-            <p class="setting-note">한 줄 소개·기분, 올린 사진, 영상, 음악, 자료, 방명록, 편집 프리셋, 가린 기본 사진 목록을 JSON 하나로 묶습니다.</p>
+            <p class="setting-note">한 줄 소개·기분, 올린 사진, 영상, 음악, 자료, 방명록, 편집 프리셋, 가린 기본 사진·동영상 목록을 JSON 하나로 묶습니다.</p>
             <label class="check"><input type="checkbox" id="exportMedia" checked /> 사진·영상·음악·문서 파일까지 포함 (용량이 커집니다)</label>
             <button class="btn primary" id="exportBtn" type="button">백업 파일 만들기</button>
             <p class="setting-note" id="exportStatus"></p>
@@ -466,6 +489,13 @@
             <p class="setting-note">사진첩 라이트박스에서 서버 기본 사진의 <b>삭제</b>를 누르면 서버 파일은 그대로 두고 <b>이 브라우저에서만</b> 가려요. 가린 사진은 목록·전체 장수·일촌 카운트·검색·전자 액자에서 빠지며, 가린 사진 ID는 백업 JSON에도 담겨 나중에 서버에서 영구 삭제할 때 쓸 수 있어요.</p>
             <button class="btn ghost" id="restoreHiddenBtn" type="button" disabled>가린 기본 사진 0장 모두 복구</button>
             <p class="setting-note" id="hiddenPhotosNote">가린 기본 사진이 없어요.</p>
+          </section>
+
+          <section class="setting-card" id="hiddenVideosCard">
+            <h3>🙈 가린 기본 동영상</h3>
+            <p class="setting-note">동영상 보관함에서 기본 동영상의 <b>🗑 삭제</b>를 누르면 서버 영상 파일은 그대로 두고 <b>이 브라우저에서만</b> 가려요. 가린 동영상은 보관함 목록·편수에서 빠지며, 가린 동영상 ID는 백업 JSON에도 담겨 나중에 서버에서 영구 삭제할 때 쓸 수 있어요.</p>
+            <button class="btn ghost" id="restoreHiddenVideosBtn" type="button" disabled>가린 기본 동영상 0편 모두 복구</button>
+            <p class="setting-note" id="hiddenVideosNote">가린 기본 동영상이 없어요.</p>
           </section>
 
           <section class="setting-card">
@@ -501,7 +531,7 @@
         <section class="about-card">
           <div>
             <h3>NADIA의 보물창고 <span>v1.0</span></h3>
-            <p>순수 HTML · CSS · JavaScript. 외부 CDN 없이 오프라인에서도 동작합니다.<br />사진 3,179장 · 동영상 199편 · 싸이월드 감성 미니홈피 리뉴얼 에디션</p>
+            <p>순수 HTML · CSS · JavaScript. 외부 CDN 없이 오프라인에서도 동작합니다.<br />사진 3,179장 · 동영상 <span id="aboutVideoCount">199</span>편 · 싸이월드 감성 미니홈피 리뉴얼 에디션</p>
           </div>
           <div class="about-badge" aria-hidden="true">🌰</div>
         </section>

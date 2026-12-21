@@ -107,6 +107,9 @@
       if (p.endsWith('.webp')) return 'image/webp';
       if (p.endsWith('.gif')) return 'image/gif';
       if (p.endsWith('.mp3')) return 'audio/mpeg';
+      if (p.endsWith('.mp4') || p.endsWith('.m4v')) return 'video/mp4';
+      if (p.endsWith('.webm')) return 'video/webm';
+      if (p.endsWith('.mov')) return 'video/quicktime';
       return 'image/jpeg';
     },
 
