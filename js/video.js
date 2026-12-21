@@ -194,7 +194,9 @@
     lastTime: 0,
     /* 구간 재생(A ~ B) — 영상마다 새로 잡고, 다른 영상으로 바꾸면 초기화 */
     clip: { a: null, b: null, loop: true, playing: false, dragging: false, loops: 0, raf: 0 },
-    listScroll: 0
+    listScroll: 0,
+    /* 보관함 조회(검색·필터·정렬) — 내부 값은 원본 이름 키 그대로 */
+    lookup: { q: '', year: 'all', family: 'all', theme: 'all', sort: 'new' }
   };
 
   const el = {};
@@ -220,7 +222,9 @@
         'renderBar', 'renderStatus', 'renderResult', 'renderPreview', 'downloadRender', 'saveRender',
         'mimeLabel', 'playPreview', 'stopPreview', 'mutePreview', 'presetList', 'presetCount',
         'clipBar', 'clipTrack', 'clipRange', 'clipMarkA', 'clipMarkB', 'clipPlayhead',
-        'clipNow', 'clipTotal', 'clipRangeLabel', 'clipSetA', 'clipSetB', 'clipPlay', 'clipLoop', 'clipReset'
+        'clipNow', 'clipTotal', 'clipRangeLabel', 'clipSetA', 'clipSetB', 'clipPlay', 'clipLoop', 'clipReset',
+        'videoSearch', 'videoSearchClear', 'videoYear', 'videoFamily', 'videoTheme', 'videoSort',
+        'videoFilterReset', 'videoResultCount', 'videoEmpty', 'videoEmptyReset'
       ].forEach(id => { el[id] = document.getElementById(id); });
 
       state.canvas = el.editorCanvas;
@@ -349,7 +353,7 @@
       const hidden = (window.CY && CY.meta && CY.meta.isBuiltinVideoHidden) ? (id) => CY.meta.isBuiltinVideoHidden(id) : () => false;
       return list.filter(v => !hidden(v.id)).map(v => ({
         id: v.id, num: videoNum(v.id), name: v.title || v.memo || v.id, title: v.title || '', date: v.date || '',
-        category: (v.themes || [])[0] || '', tags: (v.tags || []).slice(), memo: v.memo || '',
+        category: (v.themes || [])[0] || '', themes: (v.themes || []).slice(), tags: (v.tags || []).slice(), memo: v.memo || '',
         duration: v.duration || 0, size: v.size || 0, w: v.w, h: v.h,
         created: 0, builtin: true, srcPath: v.src, thumbPath: v.thumb,
         thumb: thumbMedia(v.thumb)
@@ -442,14 +446,155 @@
       }
       return est;
     },
-    renderList() {
+    /* ───────── 보관함 조회(검색 · 필터 · 정렬) ───────── */
+    lookupActive() {
+      const f = state.lookup;
+      return !!(f.q || f.year !== 'all' || f.family !== 'all' || f.theme !== 'all');
+    },
+
+    /* 영상 한 편의 검색용 문자열 — 번호·제목·메모·날짜(.과 - 모두)·가족(태그+표시명)·종류 */
+    lookupHay(v) {
+      const tags = Array.isArray(v.tags) ? v.tags : [];
+      const themes = (Array.isArray(v.themes) && v.themes.length) ? v.themes : (v.category ? [v.category] : []);
+      const date = v.date || '';
+      const parts = [
+        v.num || '', String(v.num || '').replace('#', ''),
+        v.title || '', v.name || '', v.memo || '',
+        tags.join(' '), tags.map(t => (U.famLabel ? U.famLabel(t) : t)).join(' '),
+        themes.join(' '),
+        date, date.replace(/-/g, '.'),
+        date.slice(0, 7), date.slice(0, 7).replace('-', '.'),
+        date.slice(0, 4)
+      ];
+      return parts.join(' ').toLowerCase().replace(/\./g, '-');
+    },
+
+    /* 고유 번호(#V200 · #VL001)의 종류와 숫자 */
+    numInfo(v) {
+      const s = String(v.num || '');
+      let m = /^#V(\d+)$/i.exec(s);
+      if (m) return { kind: 'v', n: parseInt(m[1], 10) };
+      m = /^#VL(\d+)$/i.exec(s);
+      if (m) return { kind: 'l', n: parseInt(m[1], 10) };
+      return null;
+    },
+
+    /* 검색 토큰 하나가 영상과 맞는지
+       - '#V200' · 'V200' · '200' · '#VL001' · 'L001' 같은 고유 번호(대소문자·# 무관)
+       - 날짜/연도('2017', '2017-08', '2017.08.12' — .과 - 모두) · 제목 · 메모 · 가족 태그 · 종류 */
+    matchTerm(v, term, hay, info) {
+      const raw = term.toLowerCase().replace(/^#/, '');
+      let m;
+      if ((m = /^v(\d{1,4})$/.exec(raw))) {
+        return !!info && info.kind === 'v' && info.n === parseInt(m[1], 10);
+      }
+      if ((m = /^(?:vl|l)(\d{1,4})$/.exec(raw))) {
+        return !!info && info.kind === 'l' && info.n === parseInt(m[1], 10);
+      }
+      if ((m = /^(\d{1,3})$/.exec(raw))) {
+        /* 1~3자리 숫자는 영상 고유 번호로만 찾는다 (2005 같은 연도와 섞이지 않게) */
+        const n = parseInt(m[1], 10);
+        return !!info && info.n === n;
+      }
+      return hay.indexOf(raw.replace(/\./g, '-')) !== -1;
+    },
+
+    matchesLookup(v, terms, hay, info) {
+      const f = state.lookup;
+      if (f.year !== 'all' && (v.date || '').slice(0, 4) !== f.year) return false;
+      if (f.family !== 'all' && !(Array.isArray(v.tags) && v.tags.indexOf(f.family) !== -1)) return false;
+      if (f.theme !== 'all') {
+        const themes = (Array.isArray(v.themes) && v.themes.length) ? v.themes : (v.category ? [v.category] : []);
+        if (themes.indexOf(f.theme) === -1) return false;
+      }
+      for (let i = 0; i < terms.length; i++) {
+        if (!this.matchTerm(v, terms[i], hay, info)) return false;
+      }
+      return true;
+    },
+
+    /* 검색어·연도·가족·종류를 적용하고 고른 순서로 정렬한 목록 */
+    filtered() {
+      const f = state.lookup;
+      const terms = String(f.q || '').toLowerCase().split(/\s+/).filter(Boolean);
+      const numKey = (v) => { const p = this.numInfo(v); return p ? (p.kind === 'v' ? p.n : 100000 + p.n) : 999999; };
+      const list = state.videos.filter(v => this.matchesLookup(v, terms, this.lookupHay(v), this.numInfo(v)));
+      if (f.sort === 'old') {
+        list.sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999') || (a.created || 0) - (b.created || 0) || numKey(a) - numKey(b));
+      } else if (f.sort === 'num') {
+        list.sort((a, b) => numKey(a) - numKey(b) || (a.created || 0) - (b.created || 0) || String(a.id).localeCompare(String(b.id)));
+      } else {
+        list.sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.created || 0) - (a.created || 0) || numKey(a) - numKey(b));
+      }
+      return list;
+    },
+
+    /* 연도·가족·종류 선택지 — 지금 보관함에 있는 영상 기준, 고른 값이 사라지면 '전체'로 */
+    buildLookupOptions() {
+      const f = state.lookup;
+      const D = window.CY_DATA || {};
+      if (el.videoFamily) {
+        const fams = Array.isArray(D.family) ? D.family : [];
+        el.videoFamily.innerHTML = '<option value="all">전체 가족</option>' +
+          fams.map(n => '<option value="' + U.esc(n) + '">' + U.esc(U.famLabel ? U.famLabel(n) : n) + '</option>').join('');
+        el.videoFamily.value = fams.indexOf(f.family) !== -1 ? f.family : 'all';
+        if (el.videoFamily.value !== f.family) f.family = 'all';
+      }
+      if (el.videoTheme) {
+        const themes = Array.isArray(D.themes) ? D.themes.slice() : [];
+        state.videos.forEach(v => {
+          const list = (Array.isArray(v.themes) && v.themes.length) ? v.themes : (v.category ? [v.category] : []);
+          list.forEach(t => { if (t && themes.indexOf(t) === -1) themes.push(t); });
+        });
+        el.videoTheme.innerHTML = '<option value="all">전체 종류</option>' +
+          themes.map(t => '<option value="' + U.esc(t) + '">' + U.esc(t) + '</option>').join('');
+        el.videoTheme.value = themes.indexOf(f.theme) !== -1 ? f.theme : 'all';
+        if (el.videoTheme.value !== f.theme) f.theme = 'all';
+      }
+      if (el.videoYear) {
+        const years = Array.from(new Set(state.videos.map(v => (v.date || '').slice(0, 4)).filter(y => /^\d{4}$/.test(y)))).sort().reverse();
+        el.videoYear.innerHTML = '<option value="all">전체 연도</option>' +
+          years.map(y => '<option value="' + y + '">' + y + '년</option>').join('');
+        el.videoYear.value = years.indexOf(f.year) !== -1 ? f.year : 'all';
+        if (el.videoYear.value !== f.year) f.year = 'all';
+      }
+      if (el.videoSort) el.videoSort.value = f.sort;
+    },
+
+    syncLookupChrome() {
+      const f = state.lookup;
+      const active = this.lookupActive();
+      if (el.videoSearchClear) el.videoSearchClear.hidden = !f.q;
+      if (el.videoFilterReset) el.videoFilterReset.disabled = !active;
+      if (el.videoCount) el.videoCount.classList.toggle('is-filtered', active);
+    },
+
+    applyLookup(resetScroll) {
+      this.buildLookupOptions();
+      this.syncLookupChrome();
+      this.renderList({ keepScroll: resetScroll === false });
+    },
+
+    resetLookup() {
+      state.lookup = { q: '', year: 'all', family: 'all', theme: 'all', sort: 'new' };
+      if (el.videoSearch) el.videoSearch.value = '';
+      this.applyLookup();
+    },
+
+    renderList(opts) {
       const list = el.videoList;
-      /* 목록을 다시 그려도 보던 스크롤 위치는 그대로 유지 */
-      const keepScroll = list.scrollTop || state.listScroll || 0;
+      const keep = !(opts && opts.keepScroll === false);
+      /* 목록을 다시 그려도 보던 스크롤 위치는 그대로 유지 (검색·필터를 바꿀 때만 맨 위로) */
+      const keepScroll = keep ? (list.scrollTop || state.listScroll || 0) : 0;
+      this.buildLookupOptions();
+      this.syncLookupChrome();
+      const visible = this.filtered();
+      const total = state.videos.length;
+      const active = this.lookupActive();
       list.innerHTML = '';
-      if (el.videoCount) el.videoCount.textContent = String(state.videos.length);
-      this.paintCounts();
-      if (!state.videos.length) {
+      this.paintCounts(visible.length, total, active);
+      if (el.videoEmpty) el.videoEmpty.hidden = !(total > 0 && visible.length === 0);
+      if (!total) {
         const li = document.createElement('li');
         li.className = 'video-empty';
         li.textContent = '보관함에 표시할 영상이 없어요. ＋ 동영상 올리기로 담아 보세요.';
@@ -458,7 +603,12 @@
         state.listScroll = 0;
         return;
       }
-      state.videos.forEach(v => {
+      if (!visible.length) {
+        list.scrollTop = 0;
+        state.listScroll = 0;
+        return;
+      }
+      visible.forEach(v => {
         const li = document.createElement('li');
         const row = document.createElement('div');
         row.className = 'video-item' + (state.current && state.current.id === v.id ? ' is-on' : '');
@@ -510,12 +660,18 @@
       state.listScroll = list.scrollTop;
     },
 
-    /* 동영상 편수 표시를 한곳에서 갱신 (#videoCount · 소개 카드 · 잠금 화면 통계) */
-    paintCounts() {
-      const n = String(state.videos.length);
-      if (el.videoCount) el.videoCount.textContent = n;
+    /* 동영상 편수 표시를 한곳에서 갱신 (#videoCount · 결과 건수 · 소개 카드 · 잠금 화면 통계) */
+    paintCounts(filteredCount, totalCount, active) {
+      const total = totalCount != null ? totalCount : state.videos.length;
+      const shown = filteredCount != null ? filteredCount : this.filtered().length;
+      const isActive = active != null ? active : this.lookupActive();
+      if (el.videoCount) {
+        el.videoCount.textContent = isActive ? (shown + ' / ' + total) : String(total);
+        el.videoCount.title = isActive ? ('조건에 맞는 영상 ' + shown + '편 · 전체 ' + total + '편') : ('전체 영상 ' + total + '편');
+      }
+      if (el.videoResultCount) el.videoResultCount.textContent = isActive ? (shown + '편 / 전체 ' + total + '편') : ('전체 ' + total + '편');
       const about = document.getElementById('aboutVideoCount');
-      if (about) about.textContent = n;
+      if (about) about.textContent = String(total);
       if (CY.lock && CY.lock.updateStats) { try { CY.lock.updateStats(); } catch (e) { /* noop */ } }
     },
 
@@ -623,6 +779,34 @@
 
     /* ───────── 업로드 ───────── */
     bind() {
+      /* 🔎 보관함 조회 — 검색어 · 연도 · 가족 · 종류 · 정렬 */
+      if (el.videoSearch) {
+        const runSearch = U.debounce(() => {
+          state.lookup.q = el.videoSearch.value.trim();
+          this.applyLookup();
+        }, 120);
+        el.videoSearch.addEventListener('input', runSearch);
+        el.videoSearch.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape' && el.videoSearch.value) {
+            e.preventDefault();
+            el.videoSearch.value = '';
+            state.lookup.q = '';
+            this.applyLookup();
+          } else if (e.key === 'Enter') { e.preventDefault(); }
+        });
+      }
+      if (el.videoSearchClear) el.videoSearchClear.addEventListener('click', () => {
+        if (el.videoSearch) { el.videoSearch.value = ''; el.videoSearch.focus(); }
+        state.lookup.q = '';
+        this.applyLookup();
+      });
+      if (el.videoYear) el.videoYear.addEventListener('change', () => { state.lookup.year = el.videoYear.value; this.applyLookup(); });
+      if (el.videoFamily) el.videoFamily.addEventListener('change', () => { state.lookup.family = el.videoFamily.value; this.applyLookup(); });
+      if (el.videoTheme) el.videoTheme.addEventListener('change', () => { state.lookup.theme = el.videoTheme.value; this.applyLookup(); });
+      if (el.videoSort) el.videoSort.addEventListener('change', () => { state.lookup.sort = el.videoSort.value; this.applyLookup(); });
+      if (el.videoFilterReset) el.videoFilterReset.addEventListener('click', () => this.resetLookup());
+      if (el.videoEmptyReset) el.videoEmptyReset.addEventListener('click', () => this.resetLookup());
+
       el.uploadVideoBtn.addEventListener('click', () => el.videoInput.click());
       el.videoInput.addEventListener('change', () => {
         const files = Array.from(el.videoInput.files || []);

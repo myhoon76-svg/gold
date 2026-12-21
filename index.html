@@ -259,6 +259,29 @@
         </div>
 
         <div class="filterbar video-filterbar">
+          <div class="filter-row tools video-tools">
+            <span class="filter-label">조회</span>
+            <div class="vq-search">
+              <span class="vq-ico" aria-hidden="true">🔎</span>
+              <label class="sr-only" for="videoSearch">영상 보관함 검색</label>
+              <input id="videoSearch" type="search" placeholder="번호·제목·메모·날짜·가족·종류 검색" autocomplete="off" />
+              <button class="vq-clear" id="videoSearchClear" type="button" aria-label="검색어 지우기" title="검색어 지우기" hidden>×</button>
+            </div>
+            <label class="sr-only" for="videoYear">연도</label>
+            <select id="videoYear"></select>
+            <label class="sr-only" for="videoFamily">가족</label>
+            <select id="videoFamily"></select>
+            <label class="sr-only" for="videoTheme">종류</label>
+            <select id="videoTheme"></select>
+            <label class="sr-only" for="videoSort">정렬</label>
+            <select id="videoSort">
+              <option value="new">최신순</option>
+              <option value="old">오래된순</option>
+              <option value="num">번호순</option>
+            </select>
+            <button class="vq-reset" id="videoFilterReset" type="button" title="검색어와 필터를 모두 지우고 전체 영상을 봅니다" disabled>초기화</button>
+            <span class="result-count" id="videoResultCount">전체 0편</span>
+          </div>
           <div class="filter-row storage-row">
             <span class="filter-label">용량</span>
             <span class="storage-badge" id="videoStorageBadge">💾 사용 중 <b id="videoStorageUsed">…</b> / 최대 <b id="videoStorageQuota">…</b></span>
@@ -271,6 +294,11 @@
           <div class="vault-card">
             <div class="vault-head"><h3>영상 보관함</h3><span id="videoCount">0</span></div>
             <ul class="video-list" id="videoList"></ul>
+            <div class="empty-state video-empty-state" id="videoEmpty" hidden>
+              <span aria-hidden="true">🔍</span>
+              <p>조건에 맞는 영상이 없어요</p>
+              <button class="mini-btn" type="button" id="videoEmptyReset">필터 초기화</button>
+            </div>
             <div class="dropzone" id="videoDrop">
               <span aria-hidden="true">🎞️</span>
               <p><b>MP4 · WebM · MOV</b> 파일이나 폴더를 여기로 끌어다 놓아도 됩니다</p>
