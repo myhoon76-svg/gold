@@ -11,7 +11,7 @@
     return path || '';
   }
 
-  /* 동영상 고유 번호: 기본 수록 v01~v199 → #V001~#V199 (로컬 업로드는 #VL001…) */
+  /* 동영상 고유 번호: 기본 수록 v01~v232 → #V001~#V232 (로컬 업로드는 #VL001…) */
   function videoNum(id) {
     const m = /^v(\d+)$/i.exec(String(id || ''));
     if (m) return '#V' + String(Number(m[1])).padStart(3, '0');
@@ -605,7 +605,7 @@
       U.toast('영상을 지웠어요.');
     },
 
-    /* 기본 제공 영상(v001~v199): 서버 파일은 그대로 두고 이 브라우저에서만 가림
+    /* 기본 제공 영상(v001~v232): 서버 파일은 그대로 두고 이 브라우저에서만 가림
        — 보관함 목록·편수에서 즉시 제외, [백업·설정] 탭에서 모두 복구·백업 JSON에 포함 */
     hideBuiltinVideo(v) {
       if (!v || !v.builtin || !CY.meta || !CY.meta.hideBuiltinVideo) return;
