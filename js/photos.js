@@ -449,6 +449,10 @@
       if (resetPaging !== false) state.shown = PAGE_SIZE;
       state.visible = this.filtered();
       const list = state.visible;
+      /* 보던 페이지 유지: 사진을 지워 전체 페이지 수가 줄었을 때만 마지막 페이지 안으로 보정 */
+      const totalPages = Math.ceil(list.length / PAGE_SIZE);
+      if (state.shown > totalPages * PAGE_SIZE) state.shown = totalPages * PAGE_SIZE;
+      if (state.shown < PAGE_SIZE) state.shown = PAGE_SIZE;
       const shown = Math.min(state.shown, list.length);
       el.photoCount.textContent = list.length + '장';
       el.photoEmpty.hidden = list.length > 0;
@@ -815,7 +819,8 @@
           } catch (e) { console.warn('중복 사진 삭제 실패', victim.id, e); }
         }
         state.uploads = await CY.store.all('photos');
-        this.rebuild(); this.render();
+        /* 중복 삭제 후에도 보던 페이지를 그대로 유지 */
+        this.rebuild(); this.render(false);
         if (CY.app && CY.app.renderFamily) { try { CY.app.renderFamily(); } catch (e) { /* noop */ } }
         await this.refreshStorage();
         if (CY.settings && CY.settings.refresh) { try { CY.settings.refresh(); } catch (e) { /* noop */ } }
@@ -1039,7 +1044,8 @@
         themes: theme ? [theme] : []
       });
       U.toast('사진 정보를 저장했어요.', 'good');
-      this.rebuild(); this.render();
+      /* 정보 수정 후에도 보던 페이지를 그대로 유지 */
+      this.rebuild(); this.render(false);
       // 현재 사진 유지
       const idx = state.visible.findIndex(x => x.id === p.id);
       if (idx >= 0) { state.lbIndex = idx; this.paintLightbox(); }
@@ -1056,7 +1062,8 @@
         delete state.urlCache[p.id];
       }
       state.uploads = await CY.store.all('photos');
-      this.rebuild(); this.render();
+      /* 사진을 지운 뒤에도 보던 페이지를 그대로 유지 (페이지 수가 줄었을 때만 render 안에서 보정) */
+      this.rebuild(); this.render(false);
       await this.refreshStorage();
       if (CY.settings && CY.settings.refresh) { try { CY.settings.refresh(); } catch (e) { /* noop */ } }
       if (!state.visible.length) this.closeLightbox();
